@@ -86,7 +86,10 @@ static void saiRxDmaCallback(const struct device *dev, void *userData,
 	if ((dev != s_edma) || (channel != kSaiRxDmaChannel)) {
 		return;
 	}
-	if (status < 0) {
+	/* The MCUX EDMA driver reports -EIO for an intermediate completion in a
+	 * noncyclic scatter-gather queue (transferDone is false).  The completed
+	 * buffer is valid and must be queued before submitting its replacement. */
+	if ((status < 0) && !((status == -EIO) && !s_rxDmaConfig.cyclic)) {
 		s_dmaCallbackError = status;
 		++s_fifoOverruns;
 		return;
@@ -295,6 +298,7 @@ static status_t initSaiRx(void)
 	uint32_t mclkSourceClockHz = CLOCK_GetFreq(kCLOCK_AudioPllClk) /
 				     (CLOCK_GetDiv(kCLOCK_Sai1PreDiv) + 1U) /
 				     (CLOCK_GetDiv(kCLOCK_Sai1Div) + 1U);
+	SAI_TxSetBitClockRate(DEMO_SAI, mclkSourceClockHz, kAudioSampleRate, DEMO_AUDIO_BIT_WIDTH, 1U);
 	SAI_RxSetConfig(DEMO_SAI, &rxConfig);
 	SAI_RxSetBitClockRate(DEMO_SAI, mclkSourceClockHz, kAudioSampleRate, DEMO_AUDIO_BIT_WIDTH,
 			      1U);
@@ -481,7 +485,10 @@ status_t EIQ_MicroStartCapture(void)
 	s_rxDmaConfig.dma_slot = kSaiRxDmaSlot;
 	s_rxDmaConfig.channel_direction = PERIPHERAL_TO_MEMORY;
 	s_rxDmaConfig.complete_callback_en = 1U;
-	s_rxDmaConfig.cyclic = 1U;
+	/* Queue ordinary EDMA transfers.  The cyclic loop mode continuously
+	 * recirculates TCDs on this EDMA revision and does not preserve the SAI
+	 * request pacing required for a 16 kHz microphone stream. */
+	s_rxDmaConfig.cyclic = 0U;
 	s_rxDmaConfig.source_data_size = sizeof(uint16_t);
 	s_rxDmaConfig.dest_data_size = sizeof(uint16_t);
 	s_rxDmaConfig.source_burst_length = sizeof(uint16_t);

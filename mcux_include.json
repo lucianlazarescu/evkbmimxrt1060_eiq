@@ -1,0 +1,21 @@
+{
+  "version": 7,
+  "cmakeMinimumRequired": {
+    "major": 3
+  },
+  "configurePresets": [
+    {
+      "name": "build-env",
+      "displayName": "build-env",
+      "hidden": true,
+      "environment": {
+        "ZEPHYR_BASE": "d:/nxp/zephyrproject/zephyr",
+        "MCUX_VENV_PATH": "C:/Users/Lucian Lazarescu/.mcuxpressotools/.mcux-venv-3.12/Scripts",
+        "PATH": "$env{MCUX_VENV_PATH}${pathListSep}$penv{PATH}",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
+      },
+      "cacheVariables": {}
+    }
+  ],
+  "buildPresets": []
+}

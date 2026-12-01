@@ -1,0 +1,5 @@
+build/
+svd/
+.vscode
+log.log
+resume.conf

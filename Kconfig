@@ -1,0 +1,38 @@
+# Copyright (c) 2026 Espressif Systems (Shanghai) Co., Ltd.
+# SPDX-License-Identifier: Apache-2.0
+
+mainmenu "FOTA HTTP sample"
+
+config SAMPLE_FOTA_HTTP_AUTO_URL
+	string "Image URL to download once the network is up"
+	default ""
+	help
+	  When set, the sample waits for the connection manager to report
+	  the network as connected, then downloads this image on the
+	  library thread and prints the progress on the console. The image
+	  is only stored. 'fota apply' is still needed to boot it. Leave
+	  empty to drive everything from the shell.
+
+config SAMPLE_FOTA_HTTP_UI_URL
+	string "Default URL shown in the FOTA UI"
+	default ""
+	help
+	  Pre-fills the URL field of the touch screen. The user can still
+	  edit it with the on-screen keyboard. SAMPLE_FOTA_HTTP_AUTO_URL,
+	  when set, takes precedence because it also starts the download.
+
+config CAMERA_MIRROR_HORIZONTAL
+	bool "Mirror the OV7725 preview horizontally"
+	default n
+	help
+	  Set the OV7725 COM3 horizontal mirror bit. Enable this when the
+	  camera preview appears left-right reversed on the display.
+
+config CAMERA_FLIP_VERTICAL
+	bool "Flip the OV7725 preview vertically"
+	default n
+	help
+	  Set the OV7725 COM3 vertical flip bit. Enable this when the camera
+	  preview appears upside down on the display.
+
+source "Kconfig.zephyr"

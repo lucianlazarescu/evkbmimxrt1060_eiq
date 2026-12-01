@@ -1,0 +1,98 @@
+#include <zephyr/dt-bindings/adc/adc.h>
+
+/ {
+    chosen {
+		/delete-property/ zephyr,touch;
+	};
+
+	zephyr,user {
+		io-channels = <&adc1 3>, <&adc1 4>;
+		io-channel-names = "xr_adc", "yd_adc";
+		xr-gpios = <&gpio1 14 GPIO_ACTIVE_HIGH>; /* AD_B0_14 - Xr */
+		yd-gpios = <&gpio1 15 GPIO_ACTIVE_HIGH>; /* AD_B0_15 - Yd */
+		xl-gpios = <&gpio1 11 GPIO_ACTIVE_HIGH>; /* Arduino D2 - Xl */
+		yu-gpios = <&gpio1  3 GPIO_ACTIVE_HIGH>; /* Arduino D8 - Yu */
+	};
+
+	lvgl_pointer {
+		compatible = "zephyr,lvgl-pointer-input";
+	};	
+};
+
+&pinctrl {
+	touch_adc_pins: touch_adc_pins {
+		group0 {
+			pinmux = <&iomuxc_gpio_ad_b0_14_adc1_in3>,
+				 <&iomuxc_gpio_ad_b0_15_adc1_in4>;
+			bias-disable;
+			drive-strength = "r0-6";
+			slew-rate = "slow";
+			nxp,speed = "100-mhz";
+		};
+	};
+};
+
+&adc1 {
+	/delete-property/ pinctrl-0;   /* board muxes AD_B1_10/11 for ch15/0 */
+	pinctrl-0 = <&touch_adc_pins>;
+	status = "okay";
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	channel@3 {
+		reg = <3>;
+		zephyr,gain = "ADC_GAIN_1";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,resolution = <12>;
+	};
+
+	channel@4 {
+		reg = <4>;
+		zephyr,gain = "ADC_GAIN_1";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,resolution = <12>;
+	};
+};
+
+&gt911_rk043fn66hs_ctg {
+	/* Disable capacitive touch node from shield if present */
+    	status = "disabled";
+};
+
+/*
+ * OV7725 camera on the EVK DVP FPC24 connector.
+ *
+ * The application dequeues frames from the CSI interface, so zephyr,camera
+ * points to the interface. The OV7725 is the source device behind it.
+ */
+/ {
+	chosen {
+		zephyr,camera = &dvp_fpc24_interface;
+	};
+};
+
+&dvp_fpc24_i2c {
+	ov7725: ov7725@21 {
+		compatible = "ovti,ov7725";
+		reg = <0x21>;
+		status = "okay";
+
+		port {
+			ov7725_ep_out: endpoint {
+				remote-endpoint-label = "dfi_ep_in";
+			};
+		};
+	};
+};
+
+&dvp_fpc24_interface {
+	status = "okay";
+
+	port {
+		dfi_ep_in: endpoint {
+			remote-endpoint-label = "ov7725_ep_out";
+		};
+	};
+};

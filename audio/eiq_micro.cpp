@@ -295,16 +295,17 @@ static status_t initSaiRx(void)
 	sai_transceiver_t txConfig;
 	SAI_GetClassicI2SConfig(&txConfig, DEMO_AUDIO_BIT_WIDTH, kSAI_Stereo,
 				kSAI_Channel0Mask);
-	txConfig.masterSlave = kSAI_Slave;
+	txConfig.masterSlave = kSAI_Master;
 	txConfig.syncMode = kSAI_ModeAsync;
-	txConfig.bitClock.bclkPolarity = kSAI_PolarityActiveLow;
+	txConfig.bitClock.bclkSource =  kSAI_BclkSourceMclkOption1;   /* was left at 0 = bus clock */
 	SAI_TxSetConfig(DEMO_SAI, &txConfig);
 
 	sai_transceiver_t rxConfig;
 	SAI_GetClassicI2SConfig(&rxConfig, DEMO_AUDIO_BIT_WIDTH, kSAI_MonoRight, kSAI_Channel0Mask);
-	rxConfig.masterSlave = kSAI_Slave;
+	rxConfig.masterSlave = kSAI_Master;
 	rxConfig.syncMode = kSAI_ModeSync;
-	rxConfig.bitClock.bclkPolarity = kSAI_PolarityActiveLow;
+	rxConfig.bitClock.bclkSource =  kSAI_BclkSourceMclkOption1;   /* was left at 0 = bus clock */
+
 #if defined(FSL_FEATURE_SAI_HAS_FIFO) && (FSL_FEATURE_SAI_HAS_FIFO)
 	rxConfig.fifo.fifoWatermark = 0U;
 #endif
@@ -312,10 +313,9 @@ static status_t initSaiRx(void)
 	uint32_t mclkSourceClockHz = CLOCK_GetFreq(kCLOCK_AudioPllClk) /
 				     (CLOCK_GetDiv(kCLOCK_Sai1PreDiv) + 1U) /
 				     (CLOCK_GetDiv(kCLOCK_Sai1Div) + 1U);
-	SAI_TxSetBitClockRate(DEMO_SAI, mclkSourceClockHz, kAudioSampleRate, DEMO_AUDIO_BIT_WIDTH, 1U);
+	SAI_TxSetBitClockRate(DEMO_SAI, mclkSourceClockHz, kAudioSampleRate, DEMO_AUDIO_BIT_WIDTH, 2U);
 	SAI_RxSetConfig(DEMO_SAI, &rxConfig);
-	SAI_RxSetBitClockRate(DEMO_SAI, mclkSourceClockHz, kAudioSampleRate, DEMO_AUDIO_BIT_WIDTH,
-			      1U);
+	SAI_RxSetBitClockRate(DEMO_SAI, mclkSourceClockHz, kAudioSampleRate, DEMO_AUDIO_BIT_WIDTH, 2U);
 #if defined(FSL_FEATURE_SAI_HAS_FIFO_FUNCTION_AFTER_ERROR) && \
 	(FSL_FEATURE_SAI_HAS_FIFO_FUNCTION_AFTER_ERROR)
 	SAI_RxSetFIFOErrorContinue(DEMO_SAI, true);
@@ -375,7 +375,7 @@ static status_t initWm8960Record(void)
 		{0x09, 0x040}, /* IFACE2: ADCLRC shared */
 		{0x04, 0x000}, /* CLOCK1: select external MCLK (not the unconfigured PLL) */
 		{0x08, 0x1CC}, /* CLOCK2: BCLKDIV=/48 (reg divider 12), DCLKDIV */
-		{0x07, 0x042}, /* IFACE1: master, I2S, 16-bit */
+		{0x07, 0x002}, /* IFACE1: master, I2S, 16-bit */
 		{0x04, 0x0D8}, /* CLOCK1: ADCDIV/DACDIV for /768, external MCLK selected */
 		{0x22, 0x100}, /* LOUTMIX: LD2LO */
 		{0x25, 0x100}, /* ROUTMIX: RD2RO */
@@ -444,10 +444,10 @@ static void probeSaiRx(void)
 		(unsigned int)first[0], (unsigned int)first[1], (unsigned int)first[2],
 		(unsigned int)first[3], (unsigned int)first[4], (unsigned int)first[5],
 		(unsigned int)first[6], (unsigned int)first[7]);
-	LOG_INF("SAI regs: TCR2=%08x TCR4=%08x TCR5=%08x RCR2=%08x RCR3=%08x RCR4=%08x RCR5=%08x MCR=%08x",
+	LOG_INF("SAI regs: TCR2=%08x TCR4=%08x TCR5=%08x RCR2=%08x RCR3=%08x RCR4=%08x RCR5=%08x RMR=%08x",
 		(unsigned int)b->TCR2, (unsigned int)b->TCR4, (unsigned int)b->TCR5,
 		(unsigned int)b->RCR2, (unsigned int)b->RCR3, (unsigned int)b->RCR4,
-		(unsigned int)b->RCR5, (unsigned int)b->MCR);
+		(unsigned int)b->RCR5, (unsigned int)b->RMR);
 
 	SAI_RxEnable(b, false);
 	SAI_RxClearStatusFlags(b, kSAI_FIFOErrorFlag | kSAI_SyncErrorFlag | kSAI_WordStartFlag);

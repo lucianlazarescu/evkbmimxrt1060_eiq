@@ -21,9 +21,10 @@ namespace {
 
 constexpr int kLabelCount = (int)(sizeof(labels) / sizeof(labels[0]));
 constexpr float kThreshold = (float)DETECTION_TRESHOLD / 100.0f;
-constexpr float kCandidateThreshold = 0.80f;
-constexpr unsigned int kConfirmationCount = 2U;
-constexpr unsigned int kCooldownInferenceCount = 25U;
+/* One inference every 320 ms: confirm after 1 hit and mute for ~2 s (6 x 320 ms). */
+constexpr float kCandidateThreshold = 0.60f;
+constexpr unsigned int kConfirmationCount = 1U;
+constexpr unsigned int kCooldownInferenceCount = 6U;
 constexpr size_t kReportedResultCount = 3U;
 constexpr int kFirstKeywordIndex = 2;
 

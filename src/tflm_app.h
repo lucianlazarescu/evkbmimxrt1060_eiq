@@ -2,8 +2,10 @@
  * Application wrapper around the eIQ TFLM keyword-spotting pipeline.
  *
  * Both the model and microphone hardware are initialized only when Func2 is
- * opened. A single inference step is driven from the main/LVGL loop so camera
- * and audio are never active at the same time.
+ * opened. Capture, MFCC and inference run in a dedicated thread so the
+ * main/LVGL loop is never blocked waiting for audio. The UI only calls
+ * start(), stop(), running() and consumeStatus(); camera and audio are still
+ * never active at the same time.
  */
 
 #ifndef TFLM_APP_H_
@@ -35,37 +37,41 @@ public:
 	/** Prepare TFLM and install the result callback. Does not touch audio hardware. */
 	void init();
 
-	/** Claim the microphone and start keyword spotting. */
+	/** Claim the microphone and start the keyword-spotting thread. */
 	bool start();
 
-	/** Release the microphone and reset inference state. */
+	/** Stop the thread, release the microphone and reset inference state. */
 	void stop();
 
-	/** Run one audio/inference window. Safe to call while stopped. */
-	bool process();
-
+	/** True while the keyword-spotting thread is running. */
 	bool running() const;
 
-	/** Copy the newest published result for the UI. */
+	/** Copy the newest published result for the UI. Safe from any thread. */
 	bool consumeStatus(Status *status);
 
 	static const char *label(int index);
 
-	/* Internal: C callback trampoline target. */
+	/* Internal: C callback trampoline target (runs in the keyword-spotting thread). */
 	static void onResult(const model_result_t *result);
 
-private:
+	/* Internal: body of the keyword-spotting thread. */
+	void workerLoop();
 
+private:
 	enum class InitState {
 		NotInitialized,
 		Ready,
 		Failed,
 	};
 
+	/** One capture + MFCC + inference + post-processing step. */
+	bool runOnce();
+
 	InitState initState_;
-	bool running_;
-	bool resultPending_;
-	Status latest_;
+	bool started_;			/* hardware claimed and thread created */
+	volatile bool running_;		/* worker should keep going */
+	bool resultPending_;		/* guarded by the status lock */
+	Status latest_;			/* guarded by the status lock */
 	tensor_dims_t outputDims_;
 	tensor_type_t outputType_;
 	uint8_t *outputData_;

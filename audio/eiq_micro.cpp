@@ -17,6 +17,7 @@
 #include <errno.h>
 #include <string.h>
 
+#include <zephyr/cache.h>
 #include <zephyr/device.h>
 #include <zephyr/drivers/dma.h>
 #include <zephyr/drivers/i2c.h>
@@ -47,8 +48,12 @@ static bool s_initialized;
 static bool s_started;
 static const struct device *s_edma = DEVICE_DT_GET(DT_NODELABEL(edma0));
 
-__attribute__((section(".nocache"), aligned(4)))
-static uint8_t s_audioBuffers[BUFFER_SIZE * BUFFER_NUM];
+/*
+ * EDMA target. __nocache only takes effect with CONFIG_NOCACHE_MEMORY=y (set in
+ * prj.conf); otherwise EIQ_MicroRead() invalidates the D-cache before copying.
+ * 32-byte alignment = one Cortex-M7 cache line.
+ */
+static uint8_t s_audioBuffers[BUFFER_SIZE * BUFFER_NUM] __nocache __aligned(32);
 
 struct AudioQueue {
 	volatile uint32_t head;
@@ -100,7 +105,13 @@ static void saiRxDmaCallback(const struct device *dev, void *userData,
 	const uint32_t completed = s_dmaCompletedIndex;
 	s_dmaCompletedIndex = (s_dmaCompletedIndex + 1U) % BUFFER_NUM;
 	const uint32_t nextHead = (completed + 1U) % BUFFER_NUM;
-	if (nextHead == s_queue.tail) {
+	/*
+	 * The EDMA owns the kRxDmaPreparedBlocks buffers starting at nextHead, so
+	 * the consumer may hold at most BUFFER_NUM - kRxDmaPreparedBlocks completed
+	 * blocks. Drop the oldest one before tail can reach a buffer being filled.
+	 */
+	if (((nextHead + BUFFER_NUM - s_queue.tail) % BUFFER_NUM) >
+	    (BUFFER_NUM - kRxDmaPreparedBlocks)) {
 		s_queue.tail = (s_queue.tail + 1U) % BUFFER_NUM;
 		++s_ringDrops;
 	}
@@ -260,9 +271,12 @@ static status_t initAudioClocks(void)
 
 	CLOCK_InitAudioPll(&pllConfig);
 
+	/* Same split as Zephyr's SAI1 node and the NXP SDK: /4 then /16 = /64
+	 * (786.48 MHz -> 12.28875 MHz). Keeps the pre-divider input below 300 MHz.
+	 */
 	CLOCK_SetMux(kCLOCK_Sai1Mux, 2U); /* Audio PLL */
-	CLOCK_SetDiv(kCLOCK_Sai1PreDiv, 0U);
-	CLOCK_SetDiv(kCLOCK_Sai1Div, 63U);
+	CLOCK_SetDiv(kCLOCK_Sai1PreDiv, 3U);
+	CLOCK_SetDiv(kCLOCK_Sai1Div, 15U);
 	IOMUXC_GPR->GPR1 |= IOMUXC_GPR_GPR1_SAI1_MCLK_DIR_MASK;
 
 	CLOCK_EnableClock(kCLOCK_Sai1);
@@ -548,6 +562,8 @@ void EIQ_MicroStopCapture(void)
 	(void)dma_stop(s_edma, kSaiRxDmaChannel);
 	SAI_RxSoftwareReset(DEMO_SAI, kSAI_ResetTypeSoftware);
 	s_started = false;
+	/* Wake a reader that is blocked in EIQ_MicroRead(). */
+	k_sem_give(&s_audioBlockReady);
 	setPinMuxCamera();
 	LOG_INF("Audio capture stopped; CSI pin mux restored");
 }
@@ -582,6 +598,9 @@ status_t EIQ_MicroRead(int16_t *dstData, size_t sampleCount)
 			continue;
 		}
 		const uint32_t tail = s_queue.tail;
+#if !defined(CONFIG_NOCACHE_MEMORY) && defined(CONFIG_DCACHE)
+		sys_cache_data_invd_range(s_queue.start + tail * BUFFER_SIZE, BUFFER_SIZE);
+#endif
 		memcpy(dstData, s_queue.start + tail * BUFFER_SIZE, BUFFER_SIZE);
 		s_queue.tail = (tail + 1U) % BUFFER_NUM;
 		irq_unlock(key);
@@ -604,21 +623,28 @@ status_t EIQ_MicroRead(int16_t *dstData, size_t sampleCount)
 	if (s_readyCallback != nullptr) {
 		s_readyCallback((uint32_t)dstData);
 	}
+	/* Always-on health report every 5 s. A healthy stream is 25 blocks/s with no drops. */
 	const uint32_t now = k_uptime_get_32();
-	if (((s_fifoOverruns != s_reportedFifoOverruns) ||
-	     (s_ringDrops != s_reportedRingDrops)) &&
-	    ((now - s_lastOverrunLogTime) >= 2000U)) {
+	if ((now - s_lastOverrunLogTime) >= 5000U) {
 		const uint32_t elapsedMs = now - s_lastOverrunLogTime;
 		const uint32_t key = irq_lock();
 		const uint32_t blocks = s_dmaBlocksSinceReport;
 		s_dmaBlocksSinceReport = 0U;
 		irq_unlock(key);
-		const uint32_t blocksPerSecond = elapsedMs == 0U ? 0U :
-			(blocks * 1000U) / elapsedMs;
-		LOG_WRN("Microphone capture: %u DMA blocks/s, DMA/SAI errors=%u, "
-			"software ring drops=%u",
-			(unsigned int)blocksPerSecond,
-			(unsigned int)s_fifoOverruns, (unsigned int)s_ringDrops);
+		const uint32_t blocksPerSecond = (blocks * 1000U) / elapsedMs;
+		const uint32_t expected = (kAudioSampleRate * sizeof(int16_t)) / BUFFER_SIZE;
+		const bool unhealthy = (s_fifoOverruns != s_reportedFifoOverruns) ||
+				       (s_ringDrops != s_reportedRingDrops);
+
+		if (unhealthy) {
+			LOG_WRN("Microphone capture: %u DMA blocks/s (expect %u), "
+				"DMA/SAI errors=%u, ring drops=%u",
+				(unsigned int)blocksPerSecond, (unsigned int)expected,
+				(unsigned int)s_fifoOverruns, (unsigned int)s_ringDrops);
+		} else {
+			LOG_INF("Microphone capture: %u DMA blocks/s (expect %u), no errors",
+				(unsigned int)blocksPerSecond, (unsigned int)expected);
+		}
 		s_reportedFifoOverruns = s_fifoOverruns;
 		s_reportedRingDrops = s_ringDrops;
 		s_lastOverrunLogTime = now;

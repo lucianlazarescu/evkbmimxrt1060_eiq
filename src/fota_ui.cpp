@@ -1546,10 +1546,9 @@ void FotaUi::processActiveFeature(void)
 		CameraPreview::instance().stop();
 	}
 
+	/* Keyword spotting runs in its own thread (TflmApp); the UI only reads results. */
 	if (currentScreen_ == Screen::Func1) {
 		CameraPreview::instance().process();
-	} else if (currentScreen_ == Screen::Func2) {
-		TflmApp::instance().process();
 	}
 }
 

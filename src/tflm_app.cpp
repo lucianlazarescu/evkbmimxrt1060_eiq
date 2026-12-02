@@ -6,6 +6,7 @@
 
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/spinlock.h>
 
 #include <string.h>
 
@@ -16,11 +17,24 @@
 
 LOG_MODULE_REGISTER(tflm_app, LOG_LEVEL_INF);
 
+/*
+ * Keyword-spotting thread. Lower priority than the LVGL (main) and touch
+ * threads; the EDMA ring buffer absorbs any time it spends preempted.
+ */
+#define KWS_THREAD_STACK_SIZE	8192
+#define KWS_THREAD_PRIORITY	5
+
+K_THREAD_STACK_DEFINE(kws_thread_stack, KWS_THREAD_STACK_SIZE);
+static struct k_thread kws_thread;
+
 namespace {
 
 TflmApp tflmApp;
 
 float s_inputFeatures[MFCC_BUFFER_SIZE];
+
+/* Protects TflmApp::latest_ / resultPending_ between the worker and the UI thread. */
+struct k_spinlock s_statusLock;
 
 bool inputShapeValid(const tensor_dims_t &dims)
 {
@@ -99,9 +113,22 @@ void TflmApp::init(void)
 	LOG_INF("Voice detection ready; microphone will start on Func2");
 }
 
+extern "C" {
+
+static void kws_thread_entry(void *arg1, void *arg2, void *arg3)
+{
+	ARG_UNUSED(arg1);
+	ARG_UNUSED(arg2);
+	ARG_UNUSED(arg3);
+
+	TflmApp::instance().workerLoop();
+}
+
+} /* extern "C" */
+
 bool TflmApp::start(void)
 {
-	if (running_) {
+	if (started_) {
 		return true;
 	}
 
@@ -113,62 +140,89 @@ bool TflmApp::start(void)
 	}
 
 	MODEL_ResetOutput();
+
+	k_spinlock_key_t key = k_spin_lock(&s_statusLock);
+
 	memset(&latest_, 0, sizeof(latest_));
 	latest_.bestIndex = -1;
 	latest_.detectedIndex = -1;
 	resultPending_ = false;
+	k_spin_unlock(&s_statusLock, key);
 
 	if (AUDIO_Start() != kStatus_Success) {
 		return false;
 	}
 
 	running_ = true;
+	started_ = true;
+
+	k_thread_create(&kws_thread, kws_thread_stack, K_THREAD_STACK_SIZEOF(kws_thread_stack),
+			kws_thread_entry, NULL, NULL, NULL, K_PRIO_PREEMPT(KWS_THREAD_PRIORITY), 0,
+			K_NO_WAIT);
+	k_thread_name_set(&kws_thread, "kws");
 	return true;
 }
 
 void TflmApp::stop(void)
 {
-	if (!running_) {
+	if (!started_) {
 		return;
 	}
 
+	/* Let the worker leave AUDIO_GetSpectralSample(), wait for it, then release the hardware. */
 	running_ = false;
+	AUDIO_RequestAbort();
+	k_thread_join(&kws_thread, K_FOREVER);
+
 	AUDIO_Stop();
 	MODEL_ResetOutput();
+
+	k_spinlock_key_t key = k_spin_lock(&s_statusLock);
+
 	resultPending_ = false;
+	k_spin_unlock(&s_statusLock, key);
+
+	started_ = false;
 }
 
-bool TflmApp::process(void)
+void TflmApp::workerLoop(void)
 {
-	if (!running_ || (initState_ != InitState::Ready)) {
-		return false;
+	while (running_) {
+		if (!runOnce()) {
+			running_ = false;
+		}
 	}
 
+	LOG_INF("Keyword-spotting thread finished");
+}
+
+bool TflmApp::runOnce(void)
+{
 	if (AUDIO_GetSpectralSample(s_inputFeatures, sizeof(s_inputFeatures)) !=
 	    kStatus_Success) {
-		LOG_ERR("Failed retrieving audio features");
-		stop();
+		if (running_) {
+			LOG_ERR("Failed retrieving audio features");
+		}
 		return false;
 	}
 
 	if (MODEL_SetInputTensorData(s_inputFeatures, MFCC_BUFFER_SIZE) != kStatus_Success) {
 		LOG_ERR("Failed preparing the model input tensor");
-		stop();
 		return false;
 	}
 
-	const int64_t startTimeUs = k_uptime_get() * 1000;
+	const uint32_t startCycles = k_cycle_get_32();
+
 	if (MODEL_RunInference() != kStatus_Success) {
 		LOG_ERR("Inference failed");
-		stop();
 		return false;
 	}
-	const int inferenceUs = (int)(k_uptime_get() * 1000 - startTimeUs);
+
+	const int inferenceUs = (int)k_cyc_to_us_floor32(k_cycle_get_32() - startCycles);
 
 	if (MODEL_ProcessOutput(outputData_, &outputDims_, outputType_, inferenceUs) !=
 	    kStatus_Success) {
 		LOG_ERR("Failed processing model output");
-		stop();
 		return false;
 	}
 
@@ -182,13 +236,22 @@ bool TflmApp::running(void) const
 
 bool TflmApp::consumeStatus(Status *status)
 {
-	if ((status == nullptr) || !resultPending_) {
+	bool pending;
+
+	if (status == nullptr) {
 		return false;
 	}
 
-	*status = latest_;
-	resultPending_ = false;
-	return true;
+	k_spinlock_key_t key = k_spin_lock(&s_statusLock);
+
+	pending = resultPending_;
+	if (pending) {
+		*status = latest_;
+		resultPending_ = false;
+	}
+	k_spin_unlock(&s_statusLock, key);
+
+	return pending;
 }
 
 void TflmApp::onResult(const model_result_t *result)
@@ -197,14 +260,19 @@ void TflmApp::onResult(const model_result_t *result)
 		return;
 	}
 
+	/* Read the audio level before taking the lock: it is only a plain load. */
+	const uint16_t peak = AUDIO_GetWindowPeakLevel();
+	k_spinlock_key_t key = k_spin_lock(&s_statusLock);
 	Status &status = tflmApp.latest_;
+
 	status.detected = result->detected;
 	status.detectedIndex = result->detectedIndex;
 	status.detectedScore = result->detectedScore;
 	status.bestIndex = result->bestIndex;
 	status.bestScore = result->bestScore;
-	status.peak = AUDIO_GetWindowPeakLevel();
+	status.peak = peak;
 	status.inferenceMs = result->inferenceMs;
 	status.sequence = result->sequence;
 	tflmApp.resultPending_ = true;
+	k_spin_unlock(&s_statusLock, key);
 }

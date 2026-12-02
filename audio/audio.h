@@ -29,6 +29,13 @@ status_t AUDIO_Start(void);
 /** @brief Stop microphone capture and release the audio hardware. */
 void AUDIO_Stop(void);
 
+/**
+ * @brief Make a blocked or upcoming AUDIO_GetSpectralSample() return an error.
+ *
+ * Call before joining the keyword-spotting thread; AUDIO_Start() clears it.
+ */
+void AUDIO_RequestAbort(void);
+
 /** @brief True while microphone capture is active. */
 bool AUDIO_IsStarted(void);
 

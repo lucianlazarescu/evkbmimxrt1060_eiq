@@ -9,7 +9,9 @@
 
 #include "audio.h"
 
+#include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/sys/util.h>
 
 #include "demo_config.h"
 #include "eiq_micro.h"
@@ -42,10 +44,37 @@ int16_t s_audioWindow[kAudioWindowSamples];
 uint16_t s_audioWindowPeakLevel;
 uint32_t s_lastPeakLogTime;
 KWS_MFCC *s_kws = nullptr;
+volatile bool s_abortRequested;
 
 status_t readBlock(int16_t *dst)
 {
+	if (s_abortRequested) {
+		return kStatus_Fail;
+	}
 	return EIQ_MicroRead(dst, kSamplesPerAudioBlock);
+}
+
+/* Min/max/mean show clipping, DC offset or a dead input; last8 shows raw sample values. */
+void logWindowStats(void)
+{
+	int32_t minValue = INT16_MAX;
+	int32_t maxValue = INT16_MIN;
+	int32_t sum = 0;
+
+	for (size_t sample = 0; sample < kAudioWindowSamples; ++sample) {
+		const int32_t value = s_audioWindow[sample];
+
+		minValue = MIN(minValue, value);
+		maxValue = MAX(maxValue, value);
+		sum += value;
+	}
+
+	const int16_t *last = &s_audioWindow[kAudioWindowSamples - 8U];
+
+	LOG_INF("Mic window: min=%d max=%d mean=%d peak=%u last8=%d %d %d %d %d %d %d %d",
+		(int)minValue, (int)maxValue, (int)(sum / (int32_t)kAudioWindowSamples),
+		(unsigned int)s_audioWindowPeakLevel, last[0], last[1], last[2], last[3],
+		last[4], last[5], last[6], last[7]);
 }
 
 status_t fillInitialWindow(void)
@@ -86,6 +115,7 @@ status_t AUDIO_Start(void)
 		return kStatus_Success;
 	}
 
+	s_abortRequested = false;
 	s_microphone = EIQ_MicroInit();
 	if (s_microphone == nullptr) {
 		LOG_ERR("Failed initializing microphone");
@@ -135,6 +165,11 @@ void AUDIO_Stop(void)
 	LOG_INF("Microphone capture stopped");
 }
 
+void AUDIO_RequestAbort(void)
+{
+	s_abortRequested = true;
+}
+
 bool AUDIO_IsStarted(void)
 {
 	return s_captureStarted;
@@ -167,8 +202,7 @@ status_t AUDIO_GetSpectralSample(float *dstData, size_t size)
 	updatePeakLevel();
 	const uint32_t now = k_uptime_get_32();
 	if ((now - s_lastPeakLogTime) >= 2000U) {
-		LOG_INF("Microphone window peak: %u / 32768",
-			(unsigned int)s_audioWindowPeakLevel);
+		logWindowStats();
 		s_lastPeakLogTime = now;
 	}
 	AUDIO_PreprocessSample(s_audioWindow, kMfccFramesPerInference, s_kws);

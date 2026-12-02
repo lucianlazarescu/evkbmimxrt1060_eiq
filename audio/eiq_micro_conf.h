@@ -20,8 +20,11 @@
 #define DEMO_AUDIO_BIT_WIDTH    kSAI_WordWidth16bits
 #define DEMO_AUDIO_DATA_CHANNEL (1U)
 
-/* 40 ms @ 16 kHz, 16-bit mono. Capture polls SAI RX; no DMA resources are claimed. */
+/*
+ * 40 ms @ 16 kHz, 16-bit mono per block (25 blocks/s). The EDMA keeps 3 blocks
+ * in flight, so the consumer can hold at most BUFFER_NUM - 3 completed blocks.
+ */
 #define BUFFER_SIZE             (640U * 2U)
-#define BUFFER_NUM              (50U)
+#define BUFFER_NUM              (12U)
 
 #endif /* _EIQ_MICRO_CONF_H_ */

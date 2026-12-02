@@ -21,7 +21,7 @@ LOG_MODULE_REGISTER(tflm_app, LOG_LEVEL_INF);
  * Keyword-spotting thread. Lower priority than the LVGL (main) and touch
  * threads; the EDMA ring buffer absorbs any time it spends preempted.
  */
-#define KWS_THREAD_STACK_SIZE	8192
+#define KWS_THREAD_STACK_SIZE	32768
 #define KWS_THREAD_PRIORITY	5
 
 K_THREAD_STACK_DEFINE(kws_thread_stack, KWS_THREAD_STACK_SIZE);
@@ -170,11 +170,17 @@ void TflmApp::stop(void)
 	}
 
 	/* Let the worker leave AUDIO_GetSpectralSample(), wait for it, then release the hardware. */
+	LOG_INF("Stopping keyword spotting");
 	running_ = false;
 	AUDIO_RequestAbort();
-	k_thread_join(&kws_thread, K_FOREVER);
+	if (k_thread_join(&kws_thread, K_MSEC(3000)) != 0) {
+		/* Never freeze the UI on a stuck worker. */
+		LOG_WRN("Keyword-spotting thread did not stop in time; aborting it");
+		k_thread_abort(&kws_thread);
+	}
 
 	AUDIO_Stop();
+	LOG_INF("Keyword spotting stopped");
 	MODEL_ResetOutput();
 
 	k_spinlock_key_t key = k_spin_lock(&s_statusLock);
@@ -187,9 +193,23 @@ void TflmApp::stop(void)
 
 void TflmApp::workerLoop(void)
 {
+	LOG_INF("Keyword-spotting thread started");
+
+	bool first = true;
+
 	while (running_) {
 		if (!runOnce()) {
 			running_ = false;
+			break;
+		}
+		if (first) {
+			first = false;
+			LOG_INF("First inference done, KWS stack unused: %u B",
+				(unsigned int)([]() {
+					size_t unused = 0;
+					(void)k_thread_stack_space_get(&kws_thread, &unused);
+					return unused;
+				})());
 		}
 	}
 
@@ -212,6 +232,9 @@ bool TflmApp::runOnce(void)
 	}
 
 	const uint32_t startCycles = k_cycle_get_32();
+	k_thread_runtime_stats_t cpuBefore = {};
+
+	(void)k_thread_runtime_stats_get(&kws_thread, &cpuBefore);
 
 	if (MODEL_RunInference() != kStatus_Success) {
 		LOG_ERR("Inference failed");
@@ -219,6 +242,19 @@ bool TflmApp::runOnce(void)
 	}
 
 	const int inferenceUs = (int)k_cyc_to_us_floor32(k_cycle_get_32() - startCycles);
+	k_thread_runtime_stats_t cpuAfter = {};
+
+	(void)k_thread_runtime_stats_get(&kws_thread, &cpuAfter);
+
+	/* Wall time includes preemption by the UI/touch threads; CPU time does not. */
+	static uint32_t s_timingLogCount;
+
+	if ((s_timingLogCount++ % 5U) == 0U) {
+		const int cpuUs = (int)k_cyc_to_us_floor64(cpuAfter.execution_cycles -
+							   cpuBefore.execution_cycles);
+
+		LOG_INF("Inference: wall=%d ms, CPU=%d ms", inferenceUs / 1000, cpuUs / 1000);
+	}
 
 	if (MODEL_ProcessOutput(outputData_, &outputDims_, outputType_, inferenceUs) !=
 	    kStatus_Success) {

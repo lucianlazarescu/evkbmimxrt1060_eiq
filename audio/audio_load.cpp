@@ -87,6 +87,9 @@ status_t fillInitialWindow(void)
 			LOG_ERR("Failed reading initial microphone audio (%d)", (int)status);
 			return status;
 		}
+		if (block < 3U) {
+			LOG_INF("AUDIO_Start: got block %u", (unsigned int)block);
+		}
 	}
 
 	return kStatus_Success;
@@ -128,6 +131,7 @@ status_t AUDIO_Start(void)
 		return status;
 	}
 
+	LOG_INF("AUDIO_Start: capture running, allocating MFCC");
 	delete s_kws;
 	s_kws = new (std::nothrow) KWS_MFCC(NUM_FRAMES);
 	if (s_kws == nullptr) {
@@ -136,11 +140,13 @@ status_t AUDIO_Start(void)
 		return kStatus_Fail;
 	}
 
+	LOG_INF("AUDIO_Start: MFCC ready, filling %u-block window", (unsigned int)kAudioWindowBlocks);
 	status = fillInitialWindow();
 	if (status != kStatus_Success) {
 		EIQ_MicroStopCapture();
 		return status;
 	}
+	LOG_INF("AUDIO_Start: window filled");
 
 	updatePeakLevel();
 	s_lastPeakLogTime = k_uptime_get_32();

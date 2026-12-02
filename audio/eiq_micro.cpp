@@ -408,6 +408,52 @@ static status_t initWm8960Record(void)
 	return kStatus_Success;
 }
 
+/*
+ * One-shot SAI probe, run with DMA off: enable RX, poll the FIFO for 50 ms and
+ * log how many words really arrive (16 kHz mono => ~800), the raw 32-bit words
+ * and the key SAI registers. Remove once capture is verified.
+ */
+static void probeSaiRx(void)
+{
+	I2S_Type *b = DEMO_SAI;
+	uint32_t first[8] = {};
+	uint32_t words = 0U;
+
+	b->RCSR |= I2S_RCSR_FR_MASK;
+	SAI_RxSetChannelFIFOMask(b, kSAI_Channel0Mask);
+	SAI_RxEnable(b, true);
+	k_msleep(5);
+
+	const uint32_t t0 = k_cycle_get_32();
+	const uint32_t span = k_us_to_cyc_floor32(50000U);
+
+	while ((k_cycle_get_32() - t0) < span) {
+		if ((SAI_RxGetStatusFlag(b) & kSAI_FIFORequestFlag) != 0U) {
+			const uint32_t w = b->RDR[DEMO_SAI_CHANNEL];
+
+			if (words < ARRAY_SIZE(first)) {
+				first[words] = w;
+			}
+			++words;
+		}
+	}
+
+	LOG_INF("SAI probe: %u words in 50 ms (16 kHz mono expects ~800), RCSR=0x%08x TCSR=0x%08x",
+		(unsigned int)words, (unsigned int)b->RCSR, (unsigned int)b->TCSR);
+	LOG_INF("SAI probe: first words %08x %08x %08x %08x %08x %08x %08x %08x",
+		(unsigned int)first[0], (unsigned int)first[1], (unsigned int)first[2],
+		(unsigned int)first[3], (unsigned int)first[4], (unsigned int)first[5],
+		(unsigned int)first[6], (unsigned int)first[7]);
+	LOG_INF("SAI regs: TCR2=%08x TCR4=%08x TCR5=%08x RCR2=%08x RCR3=%08x RCR4=%08x RCR5=%08x MCR=%08x",
+		(unsigned int)b->TCR2, (unsigned int)b->TCR4, (unsigned int)b->TCR5,
+		(unsigned int)b->RCR2, (unsigned int)b->RCR3, (unsigned int)b->RCR4,
+		(unsigned int)b->RCR5, (unsigned int)b->MCR);
+
+	SAI_RxEnable(b, false);
+	SAI_RxClearStatusFlags(b, kSAI_FIFOErrorFlag | kSAI_SyncErrorFlag | kSAI_WordStartFlag);
+	b->RCSR |= I2S_RCSR_FR_MASK;
+}
+
 } /* namespace */
 
 
@@ -469,6 +515,8 @@ status_t EIQ_MicroStartCapture(void)
 		setPinMuxCamera();
 		return status;
 	}
+
+	probeSaiRx();
 
 	memset(s_audioBuffers, 0, sizeof(s_audioBuffers));
 	s_queue.head = 0U;

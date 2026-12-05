@@ -68,6 +68,9 @@ public:
 	static uint8_t audioMin(AudioAdjustment adjustment);
 	static uint8_t audioMax(AudioAdjustment adjustment);
 
+	static constexpr uint8_t kMinBacklightPercent = 10U;  /* slider floor, never black */
+	static constexpr unsigned int kMinBacklightDuty = 15U; /* PWM duty at the slider floor, tune after testing */
+	static constexpr unsigned int kMaxBacklightPwmDuty = 90U; /* highest PWM duty before the driver dips, tune */
 	uint8_t lcdBacklight() const { return lcdBacklight_; }
 	static uint8_t defaultLcdBacklight() { return 20U; }
 

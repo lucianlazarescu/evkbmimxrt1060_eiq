@@ -268,6 +268,9 @@ void AppSettings::setLcdBacklight(uint8_t percent, bool persist)
 	if (percent > 100U) {
 		percent = 100U;
 	}
+	if (percent < kMinBacklightPercent) {
+		percent = kMinBacklightPercent;
+	}
 
 	lcdBacklight_ = percent;
 
@@ -289,21 +292,27 @@ void AppSettings::setBacklightPercent(unsigned int percent) /* 0..100 */
 	if (!pwm_is_ready_dt(&kBacklight)) {
 		return;
 	}
-	if (percent > 100U) {
-		percent = 100U;
+	if (percent < kMinBacklightPercent) {
+		percent = kMinBacklightPercent;
 	}
 
-	unsigned int duty = (percent * percent) / 100U; /* gamma 2 for perceived steps */
-	if (percent > 0U && duty < 3U) {
-		duty = 3U; /* avoid the dead range at the bottom */
+	/* linear map: slider floor -> kMinBacklightDuty, 100 -> 100 */
+	unsigned int duty;
+	if (percent >= 100U) {
+		duty = 100U; /* pin held high, no PWM gaps */
+	} else {
+		duty = kMinBacklightDuty +
+			((kMaxBacklightPwmDuty - kMinBacklightDuty) * (percent - kMinBacklightPercent)) /
+			(99U - kMinBacklightPercent);
 	}
-
 	uint32_t pulse = (uint32_t)((uint64_t)kBacklight.period * duty / 100U);
 	int err = pwm_set_pulse_dt(&kBacklight, pulse);
 
+	LOG_DBG("Backlight pct=%u duty=%u pulse=%u err=%d", percent, duty, pulse, err);
+	
+//	LOG_INF("Backlight pct=%u duty=%u period=%u pulse=%u ready=%d",
+//			percent, duty, kBacklight.period, pulse, pwm_is_ready_dt(&kBacklight));
 
-	LOG_INF("Backlight pct=%u duty=%u period=%u pulse=%u ready=%d",
-			percent, duty, kBacklight.period, pulse, pwm_is_ready_dt(&kBacklight));
 #else
 	ARG_UNUSED(percent);
 #endif

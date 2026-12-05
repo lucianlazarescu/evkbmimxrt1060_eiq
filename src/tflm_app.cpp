@@ -195,21 +195,10 @@ void TflmApp::workerLoop(void)
 {
 	LOG_INF("Keyword-spotting thread started");
 
-	bool first = true;
-
 	while (running_) {
 		if (!runOnce()) {
 			running_ = false;
 			break;
-		}
-		if (first) {
-			first = false;
-			LOG_INF("First inference done, KWS stack unused: %u B",
-				(unsigned int)([]() {
-					size_t unused = 0;
-					(void)k_thread_stack_space_get(&kws_thread, &unused);
-					return unused;
-				})());
 		}
 	}
 

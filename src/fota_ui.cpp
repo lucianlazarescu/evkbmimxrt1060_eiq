@@ -35,6 +35,29 @@
 #include "tflm_app.h"
 #include "touch_cal_screen.h"
 
+static constexpr int kDimStartPercent = 85;   /* below this, dim in software */
+static constexpr int kDimMaxOpa = 200;        /* 0..255, opacity at the slider floor, tune */
+static lv_obj_t *dimOverlay;
+
+static void applyDimOverlay(int percent)
+{
+	if (dimOverlay == NULL) {
+		dimOverlay = lv_obj_create(lv_layer_top());
+		lv_obj_remove_style_all(dimOverlay);
+		lv_obj_set_size(dimOverlay, LV_PCT(100), LV_PCT(100));
+		lv_obj_set_style_bg_color(dimOverlay, lv_color_black(), 0);
+		lv_obj_set_clickable(dimOverlay, false);
+		lv_obj_set_scrollable(dimOverlay, false);
+	}
+
+	int opa = 0;
+	if (percent < kDimStartPercent) {
+		opa = ((kDimStartPercent - percent) * kDimMaxOpa) /
+		      (kDimStartPercent - (int)AppSettings::kMinBacklightPercent);
+	}
+	lv_obj_set_style_bg_opa(dimOverlay, (lv_opa_t)opa, 0);
+}
+
 LOG_MODULE_REGISTER(fota_ui, LOG_LEVEL_INF);
 
 extern "C" void wm8960SetMicGain(uint8_t gain);
@@ -1265,8 +1288,8 @@ void FotaUi::onLcdBacklightChanged(int value)
 {
 	uint8_t clamped;
 
-	if (value < 0) {
-		clamped = 0U;
+	if (value < (int)AppSettings::kMinBacklightPercent) {
+		clamped = AppSettings::kMinBacklightPercent;
 	} else if (value > 100) {
 		clamped = 100U;
 	} else {
@@ -1275,6 +1298,7 @@ void FotaUi::onLcdBacklightChanged(int value)
 
 	AppSettings::instance().setLcdBacklight(clamped, false);
 	AppSettings::instance().setBacklightPercent(clamped);
+	applyDimOverlay(clamped);
 	updateLcdSettingLabel();
 }
 
@@ -1313,7 +1337,7 @@ void FotaUi::createLcdSettingsPanel(lv_obj_t *parent)
 	lv_obj_set_pos(lcdBacklightSlider_, 96, 74);
 	lv_obj_set_size(lcdBacklightSlider_, 250, 14);
 	lv_obj_set_ext_click_area(lcdBacklightSlider_, 10);
-	lv_slider_set_range(lcdBacklightSlider_, 0, 100);
+	lv_slider_set_range(lcdBacklightSlider_, AppSettings::kMinBacklightPercent, 100);
 	lv_slider_set_value(lcdBacklightSlider_, initialPct, LV_ANIM_OFF);
 	lv_obj_add_event_cb(lcdBacklightSlider_, lcd_backlight_value_changed,
 			    LV_EVENT_VALUE_CHANGED, NULL);
@@ -1658,7 +1682,9 @@ void FotaUi::init(void)
 	lcdSettingsPanel_ = nullptr;
 	lcdBacklightSlider_ = nullptr;
 	lcdBacklightValueLabel_ = nullptr;
-	
+
+	applyDimOverlay(AppSettings::instance().lcdBacklight());
+
 	CameraPreview::setSleep(true);
 
 	net_mgmt_init_event_callback(&l4Cb_, l4_event_handler,

@@ -58,7 +58,6 @@
 };
 
 &pinctrl {
-	/delete-property/ backlight-gpios;
 	backlight_pwm_pin: backlight_pwm_pin {
 		group0 {
 			pinmux = <&iomuxc_gpio_b1_15_flexpwm4_pwma3>;
@@ -71,9 +70,21 @@
 };
 
 &flexpwm4_pwm3 {
+	nxp,prescaler = <4>;      /* finer timer steps than the default 128 */
 	pinctrl-0 = <&backlight_pwm_pin>;
 	pinctrl-names = "default";
 	status = "okay";
+};
+
+&lcdif {
+	/delete-property/ backlight-gpios;
+};
+
+&pinmux_lcdif {
+	group1 {
+		/* keep AD_B0_02 (LCD reset), drop B1_15 so FlexPWM4 owns the backlight pad */
+		pinmux = <&iomuxc_gpio_ad_b0_02_gpio1_io02>;
+	};
 };
 
 / {
@@ -82,7 +93,7 @@
 		status = "okay";
 
 		lcd_backlight: backlight {
-			pwms = <&flexpwm4_pwm3 0 PWM_USEC(1000) PWM_POLARITY_INVERTED>;
+			pwms = <&flexpwm4_pwm3 0 PWM_USEC(50) PWM_POLARITY_NORMAL>;
 		};
 	};
 };

@@ -258,6 +258,34 @@ static void audio_settings_close_clicked(lv_event_t *e)
 	FotaUi::instance().onAudioSettingsCloseClicked();
 }
 
+static void lcd_settings_open_clicked(lv_event_t *e)
+{
+	ARG_UNUSED(e);
+
+	FotaUi::instance().onLcdSettingsOpenClicked();
+}
+
+static void lcd_backlight_value_changed(lv_event_t *e)
+{
+	lv_obj_t *slider = static_cast<lv_obj_t *>(lv_event_get_target(e));
+
+	FotaUi::instance().onLcdBacklightChanged(lv_slider_get_value(slider));
+}
+
+static void lcd_backlight_released(lv_event_t *e)
+{
+	ARG_UNUSED(e);
+
+	FotaUi::instance().onLcdBacklightReleased();
+}
+
+static void lcd_settings_close_clicked(lv_event_t *e)
+{
+	ARG_UNUSED(e);
+
+	FotaUi::instance().onLcdSettingsCloseClicked();
+}
+
 } /* extern "C" */
 
 const char *FotaUi::defaultUrl(void)
@@ -1193,6 +1221,118 @@ void FotaUi::createAudioSettingsPanel(lv_obj_t *parent)
 	lv_obj_set_hidden(audioSettingsPanel_, true);
 }
 
+void FotaUi::updateLcdSettingLabel(void)
+{
+	char text[16];
+	uint8_t pct = AppSettings::instance().lcdBacklight();
+
+	if (lcdBacklightValueLabel_ == nullptr) {
+		return;
+	}
+
+	snprintf(text, sizeof(text), "%u%%", (unsigned int)pct);
+	lv_label_set_text(lcdBacklightValueLabel_, text);
+}
+
+void FotaUi::showLcdSettings(bool show)
+{
+	if (lcdSettingsPanel_ == nullptr) {
+		return;
+	}
+
+	if (show) {
+		uint8_t pct = AppSettings::instance().lcdBacklight();
+
+		if (lcdBacklightSlider_ != nullptr) {
+			lv_slider_set_value(lcdBacklightSlider_, pct, LV_ANIM_OFF);
+		}
+		updateLcdSettingLabel();
+		lv_obj_move_foreground(lcdSettingsPanel_);
+		lv_obj_set_hidden(lcdSettingsPanel_, false);
+	} else {
+		lv_obj_set_hidden(lcdSettingsPanel_, true);
+	}
+}
+
+void FotaUi::onLcdSettingsOpenClicked(void)
+{
+	bool hidden = (lcdSettingsPanel_ == nullptr) || lv_obj_is_hidden(lcdSettingsPanel_);
+
+	showLcdSettings(hidden);
+}
+
+void FotaUi::onLcdBacklightChanged(int value)
+{
+	uint8_t clamped;
+
+	if (value < 0) {
+		clamped = 0U;
+	} else if (value > 100) {
+		clamped = 100U;
+	} else {
+		clamped = (uint8_t)value;
+	}
+
+	AppSettings::instance().setLcdBacklight(clamped, false);
+	AppSettings::instance().setBacklightPercent(clamped);
+	updateLcdSettingLabel();
+}
+
+void FotaUi::onLcdBacklightReleased(void)
+{
+	AppSettings::instance().setLcdBacklight(AppSettings::instance().lcdBacklight(), true);
+}
+
+void FotaUi::onLcdSettingsCloseClicked(void)
+{
+	showLcdSettings(false);
+}
+
+void FotaUi::createLcdSettingsPanel(lv_obj_t *parent)
+{
+	uint8_t initialPct = AppSettings::instance().lcdBacklight();
+	char text[16];
+
+	lcdSettingsPanel_ = lv_obj_create(parent);
+	lv_obj_set_pos(lcdSettingsPanel_, 8, 36);
+	lv_obj_set_size(lcdSettingsPanel_, 464, 224);
+	lv_obj_set_style_pad_all(lcdSettingsPanel_, 8, 0);
+	lv_obj_set_style_bg_color(lcdSettingsPanel_, lv_color_hex(0x101820), 0);
+	lv_obj_set_style_bg_opa(lcdSettingsPanel_, LV_OPA_90, 0);
+	lv_obj_set_style_border_width(lcdSettingsPanel_, 1, 0);
+	lv_obj_set_style_text_color(lcdSettingsPanel_, lv_color_white(), 0);
+
+	lv_obj_t *title = lv_label_create(lcdSettingsPanel_);
+	lv_label_set_text(title, "LCD backlight");
+
+	lv_obj_t *label = lv_label_create(lcdSettingsPanel_);
+	lv_obj_set_pos(label, 0, 76);
+	lv_label_set_text(label, "Brightness");
+
+	lcdBacklightSlider_ = lv_slider_create(lcdSettingsPanel_);
+	lv_obj_set_pos(lcdBacklightSlider_, 96, 74);
+	lv_obj_set_size(lcdBacklightSlider_, 250, 14);
+	lv_obj_set_ext_click_area(lcdBacklightSlider_, 10);
+	lv_slider_set_range(lcdBacklightSlider_, 0, 100);
+	lv_slider_set_value(lcdBacklightSlider_, initialPct, LV_ANIM_OFF);
+	lv_obj_add_event_cb(lcdBacklightSlider_, lcd_backlight_value_changed,
+			    LV_EVENT_VALUE_CHANGED, NULL);
+	lv_obj_add_event_cb(lcdBacklightSlider_, lcd_backlight_released,
+			    LV_EVENT_RELEASED, NULL);
+
+	lcdBacklightValueLabel_ = lv_label_create(lcdSettingsPanel_);
+	lv_obj_set_pos(lcdBacklightValueLabel_, 356, 76);
+	lv_obj_set_width(lcdBacklightValueLabel_, 76);
+	snprintf(text, sizeof(text), "%u%%", (unsigned int)initialPct);
+	lv_label_set_text(lcdBacklightValueLabel_, text);
+
+	lv_obj_t *closeBtn = createButton(lcdSettingsPanel_, "Close", 348, 168, 96, 36,
+					  lcd_settings_close_clicked, NULL);
+	lv_obj_set_ext_click_area(closeBtn, 14);
+
+	lv_obj_set_hidden(lcdSettingsPanel_, true);
+}
+
 void FotaUi::buildMainMenu(void)
 {
 	lv_obj_t *title;
@@ -1240,13 +1380,16 @@ void FotaUi::buildConfigMenu(void)
 
 	createNetLabel(configMenu_, Screen::ConfigMenu);
 
-	createButton(configMenu_, "CALIBRATION", 8, 80, 220, 52, calibrate_clicked, NULL);
-	createButton(configMenu_, "DOWNLOAD", 244, 80, 220, 52, open_download_clicked, NULL);
-	createButton(configMenu_, "CAMERA SETTINGS", 8, 140, 220, 52,
+	createButton(configMenu_, "CALIBRATION", 8, 64, 220, 44, calibrate_clicked, NULL);
+	createButton(configMenu_, "DOWNLOAD", 244, 64, 220, 44, open_download_clicked, NULL);
+	createButton(configMenu_, "CAMERA SETTINGS", 8, 116, 220, 44,
 		     camera_settings_open_clicked, NULL);
-	createButton(configMenu_, "AUDIO SETTINGS", 244, 140, 220, 52,
+	createButton(configMenu_, "AUDIO SETTINGS", 244, 116, 220, 44,
 		     audio_settings_open_clicked, NULL);
+	createButton(configMenu_, "LCD", 8, 168, 220, 44, lcd_settings_open_clicked, NULL);
 	createButton(configMenu_, "Back", 8, 220, 120, 36, back_clicked, NULL);
+
+	createLcdSettingsPanel(configMenu_);
 }
 
 void FotaUi::buildDownloadScreen(void)
@@ -1511,6 +1654,10 @@ void FotaUi::init(void)
 	netUpShown_ = false;
 	autoPending_ = false;
 	calDoneShown_ = AppSettings::instance().calibrationDone();
+	
+	lcdSettingsPanel_ = nullptr;
+	lcdBacklightSlider_ = nullptr;
+	lcdBacklightValueLabel_ = nullptr;
 	
 	CameraPreview::setSleep(true);
 

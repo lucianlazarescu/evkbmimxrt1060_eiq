@@ -12,6 +12,8 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/settings/settings.h>
 #include <zephyr/sys/util.h>
+#include <zephyr/devicetree.h>
+#include <zephyr/drivers/pwm.h>
 
 #include "app_settings.h"
 
@@ -23,6 +25,7 @@ AppSettings appSettings;
 
 const char *const kCalDoneKey = "app/cal_done";
 const char *const kCameraAdjustKey = "camera/adjust";
+const char *const kLcdBacklightKey = "lcd/backlight";
 
 void clampCameraAdjustments(CameraAdjustments &adjustments)
 {
@@ -38,6 +41,14 @@ void clampCameraAdjustments(CameraAdjustments &adjustments)
 				 AppSettings::cameraMin(CameraAdjustment::Zoom),
 				 AppSettings::cameraMax(CameraAdjustment::Zoom));
 }
+
+#if DT_NODE_HAS_PROP(DT_NODELABEL(lcd_backlight), pwms) && \
+	DT_NODE_HAS_STATUS_OKAY(DT_PWMS_CTLR(DT_NODELABEL(lcd_backlight)))
+#define APP_SETTINGS_HAS_LCD_BACKLIGHT 1
+static const struct pwm_dt_spec kBacklight = PWM_DT_SPEC_GET(DT_NODELABEL(lcd_backlight));
+#else
+#define APP_SETTINGS_HAS_LCD_BACKLIGHT 0
+#endif
 
 } /* namespace */
 
@@ -252,6 +263,52 @@ void AppSettings::setAudioAdjustments(const AudioAdjustments &adjustments, bool 
 	}
 }
 
+void AppSettings::setLcdBacklight(uint8_t percent, bool persist)
+{
+	if (percent > 100U) {
+		percent = 100U;
+	}
+
+	lcdBacklight_ = percent;
+
+	if (!persist) {
+		return;
+	}
+
+	int rc = settings_save_one(kLcdBacklightKey, &lcdBacklight_, sizeof(lcdBacklight_));
+	if (rc != 0) {
+		LOG_ERR("Cannot save LCD backlight (%d)", rc);
+	} else {
+		LOG_INF("LCD backlight saved: %u%%", lcdBacklight_);
+	}
+}
+
+void AppSettings::setBacklightPercent(unsigned int percent) /* 0..100 */
+{
+#if APP_SETTINGS_HAS_LCD_BACKLIGHT
+	if (!pwm_is_ready_dt(&kBacklight)) {
+		return;
+	}
+	if (percent > 100U) {
+		percent = 100U;
+	}
+
+	unsigned int duty = (percent * percent) / 100U; /* gamma 2 for perceived steps */
+	if (percent > 0U && duty < 3U) {
+		duty = 3U; /* avoid the dead range at the bottom */
+	}
+
+	uint32_t pulse = (uint32_t)((uint64_t)kBacklight.period * duty / 100U);
+	int err = pwm_set_pulse_dt(&kBacklight, pulse);
+
+
+	LOG_INF("Backlight pct=%u duty=%u period=%u pulse=%u ready=%d",
+			percent, duty, kBacklight.period, pulse, pwm_is_ready_dt(&kBacklight));
+#else
+	ARG_UNUSED(percent);
+#endif
+}
+
 extern "C" {
 
 /* Helper for audio driver to get persisted settings */
@@ -381,11 +438,48 @@ static int audio_settings_set(const char *key, size_t len, settings_read_cb read
 	return 0;
 }
 
+static int lcd_settings_get(const char *key, char *val, int valLenMax)
+{
+	uint8_t backlight = AppSettings::instance().lcdBacklight();
+
+	if (strcmp(key, "backlight") != 0) {
+		return -ENOENT;
+	}
+	if (valLenMax < (int)sizeof(backlight)) {
+		return -ENOMEM;
+	}
+
+	memcpy(val, &backlight, sizeof(backlight));
+	return (int)sizeof(backlight);
+}
+
+static int lcd_settings_set(const char *key, size_t len, settings_read_cb readCb, void *cbArg)
+{
+	uint8_t backlight = AppSettings::defaultLcdBacklight();
+	int rc;
+
+	if (strcmp(key, "backlight") != 0 || len < sizeof(backlight)) {
+		return -ENOENT;
+	}
+
+	rc = readCb(cbArg, &backlight, sizeof(backlight));
+	if (rc < 0) {
+		return rc;
+	}
+	if (rc < (int)sizeof(backlight)) {
+		return -EINVAL;
+	}
+	LOG_INF("NVS loaded lcd/backlight = %u", backlight);
+	AppSettings::instance().setLcdBacklight(backlight, false);
+	return 0;
+}
+
 SETTINGS_STATIC_HANDLER_DEFINE(app_settings, "app", app_settings_get, app_settings_set, NULL,
 			       NULL);
 SETTINGS_STATIC_HANDLER_DEFINE(camera_settings, "camera", camera_settings_get,
 			       camera_settings_set, NULL, NULL);
 SETTINGS_STATIC_HANDLER_DEFINE(audio_settings, "audio", audio_settings_get,
 			       audio_settings_set, NULL, NULL);
-
+SETTINGS_STATIC_HANDLER_DEFINE(lcd_settings, "lcd", lcd_settings_get, lcd_settings_set, NULL,
+			       NULL);
 } /* extern "C" */

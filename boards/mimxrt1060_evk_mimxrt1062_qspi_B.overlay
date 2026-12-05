@@ -1,4 +1,5 @@
 #include <zephyr/dt-bindings/adc/adc.h>
+#include <zephyr/dt-bindings/pwm/pwm.h>
 
 / {
     chosen {
@@ -53,6 +54,36 @@
 		zephyr,reference = "ADC_REF_INTERNAL";
 		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
 		zephyr,resolution = <12>;
+	};
+};
+
+&pinctrl {
+	/delete-property/ backlight-gpios;
+	backlight_pwm_pin: backlight_pwm_pin {
+		group0 {
+			pinmux = <&iomuxc_gpio_b1_15_flexpwm4_pwma3>;
+			drive-strength = "r0-6";
+			bias-disable;
+			slew-rate = "slow";
+			nxp,speed = "100-mhz";
+		};
+	};
+};
+
+&flexpwm4_pwm3 {
+	pinctrl-0 = <&backlight_pwm_pin>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+/ {
+	lcd_backlight_leds: lcd-backlight {
+		compatible = "pwm-leds";
+		status = "okay";
+
+		lcd_backlight: backlight {
+			pwms = <&flexpwm4_pwm3 0 PWM_USEC(1000) PWM_POLARITY_INVERTED>;
+		};
 	};
 };
 

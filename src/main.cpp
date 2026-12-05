@@ -29,6 +29,7 @@ static const unsigned char ca_certificate[] = {
 };
 #endif
 
+
 int main(void)
 {
 	const struct device *display_dev;
@@ -64,6 +65,9 @@ int main(void)
 
 	lv_timer_handler();
 	ret = display_blanking_off(display_dev);
+
+	AppSettings::instance().setBacklightPercent(AppSettings::instance().lcdBacklight());
+	
 	if (ret < 0 && ret != -ENOSYS) {
 		LOG_ERR("Failed to turn blanking off (error %d)", ret);
 		return 0;

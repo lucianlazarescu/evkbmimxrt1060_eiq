@@ -68,10 +68,20 @@ public:
 	static uint8_t audioMin(AudioAdjustment adjustment);
 	static uint8_t audioMax(AudioAdjustment adjustment);
 
+	uint8_t lcdBacklight() const { return lcdBacklight_; }
+	static uint8_t defaultLcdBacklight() { return 20U; }
+
+	/** Update cached/persisted backlight percentage (0..100). */
+	void setLcdBacklight(uint8_t percent, bool persist = true);
+
+	/** Drive PWM duty cycle (0..100%) on the LCD backlight node. */
+	void setBacklightPercent(unsigned int percent);
+
 private:
 	bool calibrationDone_ = false;
 	CameraAdjustments cameraAdjustments_{};
 	AudioAdjustments audioAdjustments_{};
+	uint8_t lcdBacklight_ = 20U;
 };
 
 #endif /* APP_SETTINGS_H_ */

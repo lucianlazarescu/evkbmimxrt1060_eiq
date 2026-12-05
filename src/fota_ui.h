@@ -69,6 +69,12 @@ public:
 	void onAudioSettingsResetClicked();
 	void onAudioSettingsCloseClicked();
 
+	/* LCD backlight settings */
+	void onLcdSettingsOpenClicked();
+	void onLcdBacklightChanged(int value);
+	void onLcdBacklightReleased();
+	void onLcdSettingsCloseClicked();
+
 private:
 	enum class State {
 		NetDown,
@@ -114,6 +120,11 @@ private:
 	static const char *audioSettingText(AudioAdjustment adjustment, int value,
 					    char *buf, size_t len);
 	void createAudioSettingsPanel(lv_obj_t *parent);
+
+	/* LCD backlight settings */
+	void showLcdSettings(bool show);
+	void updateLcdSettingLabel();
+	void createLcdSettingsPanel(lv_obj_t *parent);
 
 	void createNetLabel(lv_obj_t *parent, Screen screen);
 	void updateNetLabels();
@@ -181,6 +192,10 @@ private:
 	lv_obj_t *bar_;
 	lv_obj_t *progressLabel_;
 	lv_obj_t *statusLabel_;
+
+	lv_obj_t *lcdSettingsPanel_;
+	lv_obj_t *lcdBacklightSlider_;
+	lv_obj_t *lcdBacklightValueLabel_;
 
 	bool netUpShown_;
 	bool autoPending_;

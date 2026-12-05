@@ -1248,11 +1248,6 @@ void FotaUi::buildConfigMenu(void)
 	createButton(configMenu_, "AUDIO SETTINGS", 244, 140, 220, 52,
 		     audio_settings_open_clicked, NULL);
 	createButton(configMenu_, "Back", 8, 220, 120, 36, back_clicked, NULL);
-
-	hint = lv_label_create(configMenu_);
-	lv_obj_set_pos(hint, 244, 146);
-	lv_obj_set_width(hint, 220);
-	lv_label_set_text(hint, "Brightness, color, sharpness, zoom, mic gain");
 }
 
 void FotaUi::buildDownloadScreen(void)
@@ -1359,7 +1354,7 @@ void FotaUi::buildFunc2Screen(void)
 	createButton(screenObj, "Back", 8, 4, 72, 28, back_clicked, NULL);
 
 	title = lv_label_create(screenObj);
-	lv_obj_set_pos(title, 92, 6);
+	lv_obj_set_pos(title, 184, 6);
 	lv_label_set_text(title, "Voice Detection");
 
 	createNetLabel(screenObj, Screen::Func2);
@@ -1423,7 +1418,7 @@ void FotaUi::buildFuncScreen(Screen screen, const char *titleText, const char *b
 	backBtn = createButton(screenObj, "Back", 8, 4, 72, 40, back_clicked, NULL);
 
 	title = lv_label_create(screenObj);
-	lv_obj_set_pos(title, 92, 6);
+	lv_obj_set_pos(title, 184, 6);
 	lv_label_set_text(title, titleText);
 
 	createNetLabel(screenObj, screen);
@@ -1639,5 +1634,5 @@ void FotaUi::process(void)
 	if (autoPending_ && net) {
 		autoPending_ = false;
 		startDownload(true);
-	}	
+	}
 }

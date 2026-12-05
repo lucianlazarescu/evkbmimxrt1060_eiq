@@ -26,7 +26,7 @@ namespace {
 constexpr size_t kSamplesPerAudioBlock = BUFFER_SIZE / sizeof(int16_t);
 constexpr size_t kAudioWindowSamples = FRAME_LEN + (NUM_FRAMES - 1) * FRAME_SHIFT;
 constexpr size_t kAudioWindowBlocks = kAudioWindowSamples / kSamplesPerAudioBlock;
-/* Advance by 320 ms so the microphone ring can keep up with TFLM inference. */
+/* Advance by 560 ms so the microphone ring can keep up with TFLM inference. */
 constexpr size_t kAudioBlocksPerInference = 14U;
 constexpr size_t kSamplesPerInference = kAudioBlocksPerInference * kSamplesPerAudioBlock;
 constexpr size_t kMfccFramesPerInference = kSamplesPerInference / FRAME_SHIFT;
@@ -71,7 +71,7 @@ void logWindowStats(void)
 
 	const int16_t *last = &s_audioWindow[kAudioWindowSamples - 8U];
 
-	LOG_INF("Mic window: min=%d max=%d mean=%d peak=%u last8=%d %d %d %d %d %d %d %d",
+	LOG_DBG("Mic window: min=%d max=%d mean=%d peak=%u last8=%d %d %d %d %d %d %d %d",
 		(int)minValue, (int)maxValue, (int)(sum / (int32_t)kAudioWindowSamples),
 		(unsigned int)s_audioWindowPeakLevel, last[0], last[1], last[2], last[3],
 		last[4], last[5], last[6], last[7]);
@@ -88,7 +88,7 @@ status_t fillInitialWindow(void)
 			return status;
 		}
 		if (block < 3U) {
-			LOG_INF("AUDIO_Start: got block %u", (unsigned int)block);
+			LOG_DBG("AUDIO_Start: got block %u", (unsigned int)block);
 		}
 	}
 
@@ -131,7 +131,7 @@ status_t AUDIO_Start(void)
 		return status;
 	}
 
-	LOG_INF("AUDIO_Start: capture running, allocating MFCC");
+	LOG_DBG("AUDIO_Start: capture running, allocating MFCC");
 	delete s_kws;
 	s_kws = new (std::nothrow) KWS_MFCC(NUM_FRAMES);
 	if (s_kws == nullptr) {
@@ -140,13 +140,13 @@ status_t AUDIO_Start(void)
 		return kStatus_Fail;
 	}
 
-	LOG_INF("AUDIO_Start: MFCC ready, filling %u-block window", (unsigned int)kAudioWindowBlocks);
+	LOG_DBG("AUDIO_Start: MFCC ready, filling %u-block window", (unsigned int)kAudioWindowBlocks);
 	status = fillInitialWindow();
 	if (status != kStatus_Success) {
 		EIQ_MicroStopCapture();
 		return status;
 	}
-	LOG_INF("AUDIO_Start: window filled");
+	LOG_DBG("AUDIO_Start: window filled");
 
 	updatePeakLevel();
 	s_lastPeakLogTime = k_uptime_get_32();

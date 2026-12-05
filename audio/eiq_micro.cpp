@@ -21,7 +21,6 @@
 #include <zephyr/device.h>
 #include <zephyr/drivers/dma.h>
 #include <zephyr/drivers/i2c.h>
-#include <zephyr/drivers/gpio.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/irq.h>
@@ -195,21 +194,6 @@ void start(void)
 	/* Capture is started by EIQ_MicroStartCapture(). */
 }
 
-//static const struct device *const s_gpio1 = DEVICE_DT_GET(DT_NODELABEL(gpio1));
-//constexpr gpio_pin_t kCsiPwdnPin = 18U; /* GPIO_AD_B1_02 = GPIO1_IO18, CSI_PWDN via R201 */
-/*
-static void cameraPowerDown(bool down)
-{
-	printk("cam pwdn %d\n", (int)down);
-	if (!device_is_ready(s_gpio1)) {
-		return;
-	}
-	IOMUXC_SetPinMux(IOMUXC_GPIO_AD_B1_02_GPIO1_IO18, 0U);
-	(void)gpio_pin_configure(s_gpio1, kCsiPwdnPin,
-				 down ? GPIO_OUTPUT_HIGH : GPIO_OUTPUT_LOW);
-}
-*/
-
 static void setPinMuxAudio(void)
 {
 	CLOCK_EnableClock(kCLOCK_Iomuxc);
@@ -273,8 +257,6 @@ static void setPinMuxCamera(void)
 	IOMUXC_SetPinConfig(IOMUXC_GPIO_AD_B1_13_CSI_DATA04, csiCfg);
 	IOMUXC_SetPinConfig(IOMUXC_GPIO_AD_B1_14_CSI_DATA03, csiCfg);
 	IOMUXC_SetPinConfig(IOMUXC_GPIO_AD_B1_15_CSI_DATA02, csiCfg);
-
-//	cameraPowerDown(false);
 }
 
 static status_t initAudioClocks(void)
@@ -307,7 +289,7 @@ static status_t initSaiRx(void)
 {
 	SAI_Init(DEMO_SAI);
 
-	/* On the RT1060 EVK the WM8960 master clocks are wired to SAI1_TX_BCLK and
+	/* On the RT1060 EVK the WM8960 Slave clocks are wired to SAI1_TX_BCLK and
 	 * SAI1_TX_SYNC. Configure the TX block as an external-clock slave, then
 	 * synchronize RX to TX so those incoming clocks drive the receive shifter.
 	 * TX audio data is not used by KWS.
@@ -352,8 +334,20 @@ static status_t codecI2cWrite(uint8_t addr, uint8_t reg, uint8_t value)
 	}
 
 	uint8_t buf[2] = {reg, value};
-	int ret = i2c_write(i2c, buf, sizeof(buf), addr);
-	return (ret == 0) ? kStatus_Success : kStatus_Fail;
+	int ret = -EIO;
+
+	for (int attempt = 1; attempt <= 3; ++attempt) {
+		ret = i2c_write(i2c, buf, sizeof(buf), addr);
+		if (ret == 0) {
+			return kStatus_Success;
+		}
+		LOG_WRN("WM8960 I2C write reg 0x%02x failed (%d), attempt %d",
+			(unsigned int)(reg >> 1U), ret, attempt);
+		(void)i2c_recover_bus(i2c);
+		k_msleep(5);
+	}
+
+	return kStatus_Fail;
 }
 
 static status_t codecI2cRead(uint8_t addr, uint8_t reg, uint8_t *value)
@@ -379,7 +373,7 @@ static status_t wm8960WriteReg(uint8_t reg, uint16_t value)
 
 static status_t initWm8960Record(void)
 {
-	/* WM8960 master, 16 kHz / 16-bit I2S, MCLK = 12.28875 MHz from SAI1.
+	/* WM8960 Slave, 16 kHz / 16-bit I2S, MCLK = 12.28875 MHz from SAI1.
 	 * Values follow the NXP WM8960 driver/reference KWS path:
 	 * sysclk/mclk 12.28875 MHz, sample 16 kHz, 16-bit => BCLKDIV 48, ADCDIV 768.
 	 */
@@ -395,7 +389,7 @@ static status_t initWm8960Record(void)
 		{0x09, 0x040}, /* IFACE2: ADCLRC shared */
 		{0x04, 0x000}, /* CLOCK1: select external MCLK (not the unconfigured PLL) */
 		{0x08, 0x1CC}, /* CLOCK2: BCLKDIV=/48 (reg divider 12), DCLKDIV */
-		{0x07, 0x002}, /* IFACE1: master, I2S, 16-bit */
+		{0x07, 0x002}, /* IFACE1: slave, I2S, 16-bit */
 		{0x04, 0x0D8}, /* CLOCK1: ADCDIV/DACDIV for /768, external MCLK selected */
 		{0x22, 0x100}, /* LOUTMIX: LD2LO */
 		{0x25, 0x100}, /* ROUTMIX: RD2RO */
@@ -424,43 +418,8 @@ static status_t initWm8960Record(void)
 	/* Apply saved audio gain settings */
 	applySavedAudioSettings();
 
-	LOG_INF("WM8960 configured: master, 16kHz 16-bit I2S, record path enabled");
+	LOG_INF("WM8960 configured: slave, 16kHz 16-bit I2S, record path enabled");
 	return kStatus_Success;
-}
-
-/*
- * One-shot SAI probe, run with DMA off: enable RX, poll the FIFO for 50 ms and
- * log how many words really arrive (16 kHz mono => ~800), the raw 32-bit words
- * and the key SAI registers. Remove once capture is verified.
- */
-static void probeSaiRx(void)
-{
-	I2S_Type *b = DEMO_SAI;
-	uint32_t first[8] = {};
-	uint32_t words = 0U;
-
-	b->RCSR |= I2S_RCSR_FR_MASK;
-	SAI_RxSetChannelFIFOMask(b, kSAI_Channel0Mask);
-	SAI_RxEnable(b, true);
-	k_msleep(5);
-
-	const uint32_t t0 = k_cycle_get_32();
-	const uint32_t span = k_us_to_cyc_floor32(50000U);
-
-	while ((k_cycle_get_32() - t0) < span) {
-		if ((SAI_RxGetStatusFlag(b) & kSAI_FIFORequestFlag) != 0U) {
-			const uint32_t w = b->RDR[DEMO_SAI_CHANNEL];
-
-			if (words < ARRAY_SIZE(first)) {
-				first[words] = w;
-			}
-			++words;
-		}
-	}
-
-	SAI_RxEnable(b, false);
-	SAI_RxClearStatusFlags(b, kSAI_FIFOErrorFlag | kSAI_SyncErrorFlag | kSAI_WordStartFlag);
-	b->RCSR |= I2S_RCSR_FR_MASK;
 }
 
 } /* namespace */
@@ -498,8 +457,6 @@ status_t EIQ_MicroStartCapture(void)
 		return kStatus_Fail;
 	}
 
-//	cameraPowerDown(true); 
-//	k_msleep(5);
 	setPinMuxAudio();
 	status_t status = initAudioClocks();
 	if (status != kStatus_Success) {
@@ -526,8 +483,6 @@ status_t EIQ_MicroStartCapture(void)
 		setPinMuxCamera();
 		return status;
 	}
-
-	probeSaiRx();
 
 	memset(s_audioBuffers, 0, sizeof(s_audioBuffers));
 	s_queue.head = 0U;
@@ -625,7 +580,6 @@ void EIQ_MicroStopCapture(void)
 	k_sem_give(&s_audioBlockReady);
 	setPinMuxCamera();
 	LOG_INF("Audio capture stopped; CSI pin mux restored");
-//	cameraPowerDown(false);
 }
 
 status_t EIQ_MicroRead(int16_t *dstData, size_t sampleCount)

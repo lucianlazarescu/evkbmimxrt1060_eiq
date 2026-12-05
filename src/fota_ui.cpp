@@ -1420,7 +1420,7 @@ void FotaUi::buildFuncScreen(Screen screen, const char *titleText, const char *b
 	lv_obj_set_style_pad_all(screenObj, 0, 0);
 	lv_obj_set_size(screenObj, ResistiveTouch::ScreenW, ResistiveTouch::ScreenH);
 
-	backBtn = createButton(screenObj, "Back", 8, 4, 72, 28, back_clicked, NULL);
+	backBtn = createButton(screenObj, "Back", 8, 4, 72, 40, back_clicked, NULL);
 
 	title = lv_label_create(screenObj);
 	lv_obj_set_pos(title, 92, 6);
@@ -1438,7 +1438,7 @@ void FotaUi::buildFuncScreen(Screen screen, const char *titleText, const char *b
 		lv_obj_move_foreground(backBtn);
 		lv_obj_set_ext_click_area(backBtn, 8);
 
-		adjustBtn = createButton(screenObj, "ADJUST", 88, 4, 88, 28,
+		adjustBtn = createButton(screenObj, "ADJUST", 88, 4, 88, 40,
 					 camera_settings_clicked, NULL);
 		lv_obj_move_foreground(adjustBtn);
 

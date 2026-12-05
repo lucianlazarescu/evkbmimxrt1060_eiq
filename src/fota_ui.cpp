@@ -1229,7 +1229,6 @@ void FotaUi::buildMainMenu(void)
 void FotaUi::buildConfigMenu(void)
 {
 	lv_obj_t *title;
-	lv_obj_t *hint;
 
 	configMenu_ = lv_obj_create(NULL);
 	lv_obj_set_style_pad_all(configMenu_, 0, 0);

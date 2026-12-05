@@ -289,10 +289,10 @@ static status_t initSaiRx(void)
 {
 	SAI_Init(DEMO_SAI);
 
-	/* On the RT1060 EVK the WM8960 Slave clocks are wired to SAI1_TX_BCLK and
-	 * SAI1_TX_SYNC. Configure the the SAI is the clock master and the codec is the slave.
-	 * TX audio data is not used by KWS.
-	 */
+	/* On the RT1060 EVK the WM8960 clocks are wired to SAI1_TX_BCLK and
+	* SAI1_TX_SYNC. The SAI is the clock master and the codec is the slave;
+	* RX is synchronized to TX. TX audio data is not used by KWS.
+	*/
 	sai_transceiver_t txConfig;
 	SAI_GetClassicI2SConfig(&txConfig, DEMO_AUDIO_BIT_WIDTH, kSAI_Stereo,
 				kSAI_Channel0Mask);

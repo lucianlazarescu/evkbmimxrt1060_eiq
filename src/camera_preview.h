@@ -20,6 +20,9 @@ public:
 
 	static CameraPreview &instance();
 
+	/** Soft-sleep the sensor and tri-state its outputs (frees the SAI pads). */
+	static void setSleep(bool sleep);
+
 	/** Resolve the chosen CSI device and allocate the capture buffers. */
 	bool init();
 

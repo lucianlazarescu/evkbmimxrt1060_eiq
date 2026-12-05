@@ -1517,6 +1517,8 @@ void FotaUi::init(void)
 	netUpShown_ = false;
 	autoPending_ = false;
 	calDoneShown_ = AppSettings::instance().calibrationDone();
+	
+	CameraPreview::setSleep(true);
 
 	net_mgmt_init_event_callback(&l4Cb_, l4_event_handler,
 				     NET_EVENT_L4_CONNECTED | NET_EVENT_L4_DISCONNECTED);
@@ -1619,18 +1621,18 @@ void FotaUi::process(void)
 	processActiveFeature();
 
 	TflmApp::Status kwsStatus;
+	static bool s_kwsRunningShown;
+	const bool kwsRunning = TflmApp::instance().running();
+
 	if (TflmApp::instance().consumeStatus(&kwsStatus)) {
 		lastKwsStatus_ = kwsStatus;
 		kwsStatusShown_ = true;
+		s_kwsRunningShown = kwsRunning;
 		if (currentScreen_ == Screen::Func2) {
 			updateFunc2Labels();
 		}
-	} else if (currentScreen_ == Screen::Func2) {
+	} else if (currentScreen_ == Screen::Func2 && kwsRunning != s_kwsRunningShown) {
+		s_kwsRunningShown = kwsRunning;
 		updateFunc2Labels();
-	}
-
-	if (autoPending_ && net) {
-		autoPending_ = false;
-		startDownload(true);
 	}
 }

@@ -27,7 +27,7 @@ constexpr size_t kSamplesPerAudioBlock = BUFFER_SIZE / sizeof(int16_t);
 constexpr size_t kAudioWindowSamples = FRAME_LEN + (NUM_FRAMES - 1) * FRAME_SHIFT;
 constexpr size_t kAudioWindowBlocks = kAudioWindowSamples / kSamplesPerAudioBlock;
 /* Advance by 320 ms so the microphone ring can keep up with TFLM inference. */
-constexpr size_t kAudioBlocksPerInference = 8U;
+constexpr size_t kAudioBlocksPerInference = 14U;
 constexpr size_t kSamplesPerInference = kAudioBlocksPerInference * kSamplesPerAudioBlock;
 constexpr size_t kMfccFramesPerInference = kSamplesPerInference / FRAME_SHIFT;
 

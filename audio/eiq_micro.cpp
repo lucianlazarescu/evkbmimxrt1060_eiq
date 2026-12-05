@@ -21,6 +21,7 @@
 #include <zephyr/device.h>
 #include <zephyr/drivers/dma.h>
 #include <zephyr/drivers/i2c.h>
+#include <zephyr/drivers/gpio.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/irq.h>
@@ -194,6 +195,21 @@ void start(void)
 	/* Capture is started by EIQ_MicroStartCapture(). */
 }
 
+//static const struct device *const s_gpio1 = DEVICE_DT_GET(DT_NODELABEL(gpio1));
+//constexpr gpio_pin_t kCsiPwdnPin = 18U; /* GPIO_AD_B1_02 = GPIO1_IO18, CSI_PWDN via R201 */
+/*
+static void cameraPowerDown(bool down)
+{
+	printk("cam pwdn %d\n", (int)down);
+	if (!device_is_ready(s_gpio1)) {
+		return;
+	}
+	IOMUXC_SetPinMux(IOMUXC_GPIO_AD_B1_02_GPIO1_IO18, 0U);
+	(void)gpio_pin_configure(s_gpio1, kCsiPwdnPin,
+				 down ? GPIO_OUTPUT_HIGH : GPIO_OUTPUT_LOW);
+}
+*/
+
 static void setPinMuxAudio(void)
 {
 	CLOCK_EnableClock(kCLOCK_Iomuxc);
@@ -217,6 +233,8 @@ static void setPinMuxAudio(void)
 	IOMUXC_SetPinConfig(IOMUXC_GPIO_AD_B1_13_SAI1_TX_DATA00, saiCfg);
 	IOMUXC_SetPinConfig(IOMUXC_GPIO_AD_B1_14_SAI1_TX_BCLK, saiCfg);
 	IOMUXC_SetPinConfig(IOMUXC_GPIO_AD_B1_15_SAI1_TX_SYNC, saiCfg);
+
+//	IOMUXC_SetPinConfig(IOMUXC_GPIO_AD_B1_12_SAI1_RX_DATA00, 0x30B0U); /* 100K pull-down (test) */
 }
 
 static void setPinMuxCamera(void)
@@ -255,6 +273,8 @@ static void setPinMuxCamera(void)
 	IOMUXC_SetPinConfig(IOMUXC_GPIO_AD_B1_13_CSI_DATA04, csiCfg);
 	IOMUXC_SetPinConfig(IOMUXC_GPIO_AD_B1_14_CSI_DATA03, csiCfg);
 	IOMUXC_SetPinConfig(IOMUXC_GPIO_AD_B1_15_CSI_DATA02, csiCfg);
+
+//	cameraPowerDown(false);
 }
 
 static status_t initAudioClocks(void)
@@ -379,8 +399,8 @@ static status_t initWm8960Record(void)
 		{0x04, 0x0D8}, /* CLOCK1: ADCDIV/DACDIV for /768, external MCLK selected */
 		{0x22, 0x100}, /* LOUTMIX: LD2LO */
 		{0x25, 0x100}, /* ROUTMIX: RD2RO */
-		{0x20, 0x138}, /* LINPATH: LIN3BOOST, connect to boost, MIC2B */
-		{0x21, 0x138}, /* RINPATH: RIN3BOOST, connect to boost, MIC2B */
+		{0x20, 0x178}, /* LINPATH: LIN3BOOST, connect to boost, MIC2B */
+		{0x21, 0x178}, /* RINPATH: RIN3BOOST, connect to boost, MIC2B */
 		{0x00, 0x117}, /* LINVOL: 0 dB, update */
 		{0x01, 0x117}, /* RINVOL: 0 dB, update */
 		{0x15, 0x1C3}, /* LADC: 0 dB, update */
@@ -438,17 +458,6 @@ static void probeSaiRx(void)
 		}
 	}
 
-	LOG_INF("SAI probe: %u words in 50 ms (16 kHz mono expects ~800), RCSR=0x%08x TCSR=0x%08x",
-		(unsigned int)words, (unsigned int)b->RCSR, (unsigned int)b->TCSR);
-	LOG_INF("SAI probe: first words %08x %08x %08x %08x %08x %08x %08x %08x",
-		(unsigned int)first[0], (unsigned int)first[1], (unsigned int)first[2],
-		(unsigned int)first[3], (unsigned int)first[4], (unsigned int)first[5],
-		(unsigned int)first[6], (unsigned int)first[7]);
-	LOG_INF("SAI regs: TCR2=%08x TCR4=%08x TCR5=%08x RCR2=%08x RCR3=%08x RCR4=%08x RCR5=%08x RMR=%08x",
-		(unsigned int)b->TCR2, (unsigned int)b->TCR4, (unsigned int)b->TCR5,
-		(unsigned int)b->RCR2, (unsigned int)b->RCR3, (unsigned int)b->RCR4,
-		(unsigned int)b->RCR5, (unsigned int)b->RMR);
-
 	SAI_RxEnable(b, false);
 	SAI_RxClearStatusFlags(b, kSAI_FIFOErrorFlag | kSAI_SyncErrorFlag | kSAI_WordStartFlag);
 	b->RCSR |= I2S_RCSR_FR_MASK;
@@ -489,6 +498,8 @@ status_t EIQ_MicroStartCapture(void)
 		return kStatus_Fail;
 	}
 
+//	cameraPowerDown(true); 
+//	k_msleep(5);
 	setPinMuxAudio();
 	status_t status = initAudioClocks();
 	if (status != kStatus_Success) {
@@ -614,6 +625,7 @@ void EIQ_MicroStopCapture(void)
 	k_sem_give(&s_audioBlockReady);
 	setPinMuxCamera();
 	LOG_INF("Audio capture stopped; CSI pin mux restored");
+//	cameraPowerDown(false);
 }
 
 status_t EIQ_MicroRead(int16_t *dstData, size_t sampleCount)

@@ -30,6 +30,12 @@ constexpr uint8_t kOv7725RegContrast = 0x9CU;
 constexpr uint8_t kOv7725RegUsat = 0xA7U;
 constexpr uint8_t kOv7725RegVsat = 0xA8U;
 
+constexpr uint8_t kOv7725RegCom2 = 0x09U;
+constexpr uint8_t kOv7725Com2SoftSleep = BIT(4);
+constexpr uint8_t kOv7725Com2DriveMask = 0x03U;
+constexpr uint8_t kOv7725Com3TriData = BIT(1);
+constexpr uint8_t kOv7725Com3TriClock = BIT(2);
+
 constexpr uint8_t kOv7725Com3HFlip = BIT(6);
 constexpr uint8_t kOv7725Com3VFlip = BIT(7);
 
@@ -74,6 +80,35 @@ int sccbWriteByte(const struct i2c_dt_spec *spec, uint8_t reg, uint8_t value)
 CameraPreview &CameraPreview::instance(void)
 {
 	return cameraPreview;
+}
+
+void CameraPreview::setSleep(bool sleep)
+{
+	uint8_t com2, com3;
+
+	if (!device_is_ready(ov7725Sensor.bus) ||
+	    sccbReadByte(&ov7725Sensor, kOv7725RegCom2, &com2) != 0 ||
+	    sccbReadByte(&ov7725Sensor, kOv7725RegCom3, &com3) != 0) {
+		LOG_WRN("OV7725 sleep: SCCB read failed");
+		return;
+	}
+
+	if (sleep) {
+		com3 |= (kOv7725Com3TriData | kOv7725Com3TriClock);
+		com2 = (com2 & ~kOv7725Com2DriveMask) | kOv7725Com2SoftSleep;
+		sccbWriteByte(&ov7725Sensor, kOv7725RegCom3, com3);
+		sccbWriteByte(&ov7725Sensor, kOv7725RegCom2, com2);
+	} else {
+		com2 = (com2 & ~kOv7725Com2SoftSleep) | kOv7725Com2DriveMask;
+		com3 &= ~(kOv7725Com3TriData | kOv7725Com3TriClock);
+		sccbWriteByte(&ov7725Sensor, kOv7725RegCom2, com2);
+		sccbWriteByte(&ov7725Sensor, kOv7725RegCom3, com3);
+		k_msleep(10);
+	}
+
+	sccbReadByte(&ov7725Sensor, kOv7725RegCom2, &com2);
+	sccbReadByte(&ov7725Sensor, kOv7725RegCom3, &com3);
+	LOG_INF("OV7725 %s: COM2=0x%02x COM3=0x%02x", sleep ? "sleep" : "wake", com2, com3);
 }
 
 bool CameraPreview::configureOrientation(void)
@@ -292,6 +327,8 @@ bool CameraPreview::start(void)
 	if (!requeueBuffers()) {
 		return false;
 	}
+	
+	setSleep(false);
 
 	err = video_stream_start(video_dev_, VIDEO_BUF_TYPE_OUTPUT);
 	if (err != 0) {
@@ -326,6 +363,8 @@ void CameraPreview::stop(void)
 
 	streaming_ = false;
 
+	setSleep(true);
+	
 	if (!requeueBuffers()) {
 		LOG_WRN("Unable to restore camera buffers after stop");
 	}

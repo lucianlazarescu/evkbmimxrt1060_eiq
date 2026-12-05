@@ -1635,4 +1635,9 @@ void FotaUi::process(void)
 		s_kwsRunningShown = kwsRunning;
 		updateFunc2Labels();
 	}
+
+	if (autoPending_ && net) {
+		autoPending_ = false;
+		startDownload(true);
+	}	
 }

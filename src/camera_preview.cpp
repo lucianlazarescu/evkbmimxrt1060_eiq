@@ -5,22 +5,27 @@
 #include "camera_preview.h"
 
 #include <zephyr/devicetree.h>
+#if defined(CONFIG_VIDEO)
 #include <zephyr/drivers/i2c.h>
+#include <zephyr/video/video.h>
+#endif
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/util.h>
-#include <zephyr/video/video.h>
 
 LOG_MODULE_REGISTER(camera_preview, LOG_LEVEL_INF);
 
+#if defined(CONFIG_VIDEO)
 #if !DT_HAS_CHOSEN(zephyr_camera)
 #error "No camera chosen in devicetree"
+#endif
 #endif
 
 namespace {
 
 CameraPreview cameraPreview;
 
+#if defined(CONFIG_VIDEO)
 constexpr uint8_t kOv7725RegCom3 = 0x0CU;
 constexpr uint8_t kOv7725RegEdge1 = 0x90U;
 constexpr uint8_t kOv7725RegEdge2 = 0x92U;
@@ -74,6 +79,7 @@ int sccbWriteByte(const struct i2c_dt_spec *spec, uint8_t reg, uint8_t value)
 
 	return i2c_transfer_dt(spec, msgs, 2);
 }
+#endif
 
 } /* namespace */
 
@@ -84,6 +90,7 @@ CameraPreview &CameraPreview::instance(void)
 
 void CameraPreview::setSleep(bool sleep)
 {
+#if defined(CONFIG_VIDEO)
 	uint8_t com2, com3;
 
 	if (!device_is_ready(ov7725Sensor.bus) ||
@@ -109,10 +116,14 @@ void CameraPreview::setSleep(bool sleep)
 	sccbReadByte(&ov7725Sensor, kOv7725RegCom2, &com2);
 	sccbReadByte(&ov7725Sensor, kOv7725RegCom3, &com3);
 	LOG_INF("OV7725 %s: COM2=0x%02x COM3=0x%02x", sleep ? "sleep" : "wake", com2, com3);
+#else
+	ARG_UNUSED(sleep);
+#endif
 }
 
 bool CameraPreview::configureOrientation(void)
 {
+#if defined(CONFIG_VIDEO)
 #if defined(CONFIG_CAMERA_MIRROR_HORIZONTAL) || defined(CONFIG_CAMERA_FLIP_VERTICAL)
 	uint8_t com3;
 	int err;
@@ -144,15 +155,17 @@ bool CameraPreview::configureOrientation(void)
 
 	LOG_INF("OV7725 orientation: COM3=0x%02x", com3);
 #endif
+#endif
 	return true;
 }
 
 void CameraPreview::applyAdjustments(const CameraAdjustments &adjustments)
 {
+	adjustments_ = adjustments;
+
+#if defined(CONFIG_VIDEO)
 	uint8_t edge1;
 	int err;
-
-	adjustments_ = adjustments;
 
 	if (!device_is_ready(ov7725Sensor.bus)) {
 		LOG_WRN("OV7725 I2C bus is not ready; camera adjustments not applied");
@@ -194,10 +207,12 @@ void CameraPreview::applyAdjustments(const CameraAdjustments &adjustments)
 	LOG_INF("OV7725 adjustments: bright=0x%02x contrast=0x%02x sat=0x%02x sharp=%u",
 		adjustments.brightness, adjustments.contrast, adjustments.saturation,
 		(unsigned int)adjustments.sharpness);
+#endif
 }
 
 bool CameraPreview::requeueBuffers(void)
 {
+#if defined(CONFIG_VIDEO)
 	struct video_buffer *vbuf;
 	int err;
 
@@ -209,12 +224,13 @@ bool CameraPreview::requeueBuffers(void)
 			return false;
 		}
 	}
-
+#endif
 	return true;
 }
 
 bool CameraPreview::init(void)
 {
+#if defined(CONFIG_VIDEO)
 	struct video_caps caps = {};
 	struct video_format fmt = {};
 	size_t frameSize;
@@ -307,10 +323,16 @@ bool CameraPreview::init(void)
 	lastFrameTimeUs_ = 0;
 
 	return true;
+#else
+	initialized_ = true;
+	available_ = false;
+	return false;
+#endif
 }
 
 bool CameraPreview::start(void)
 {
+#if defined(CONFIG_VIDEO)
 	int err;
 
 	if (!available_) {
@@ -338,10 +360,14 @@ bool CameraPreview::start(void)
 
 	streaming_ = true;
 	return true;
+#else
+	return false;
+#endif
 }
 
 void CameraPreview::stop(void)
 {
+#if defined(CONFIG_VIDEO)
 	int err;
 
 	if (!available_ || !streaming_) {
@@ -372,10 +398,17 @@ void CameraPreview::stop(void)
 	if (image_ != nullptr) {
 		lv_image_set_src(image_, nullptr);
 	}
+#else
+	streaming_ = false;
+	if (image_ != nullptr) {
+		lv_image_set_src(image_, nullptr);
+	}
+#endif
 }
 
 void CameraPreview::process(void)
 {
+#if defined(CONFIG_VIDEO)
 	struct video_buffer *vbuf = nullptr;
 	int err;
 
@@ -397,10 +430,12 @@ void CameraPreview::process(void)
 	img_dsc_.data = static_cast<const uint8_t *>(vbuf->buffer);
 	lv_image_set_src(image_, &img_dsc_);
 	lastFrameTimeUs_ = now;
+#endif
 }
 
 void CameraPreview::afterDraw(void)
 {
+#if defined(CONFIG_VIDEO)
 	int err;
 
 	if (pending_ == nullptr) {
@@ -413,6 +448,7 @@ void CameraPreview::afterDraw(void)
 	}
 
 	pending_ = nullptr;
+#endif
 }
 
 void CameraPreview::setImageObject(lv_obj_t *img)

@@ -1,0 +1,16 @@
+/ {
+	chosen {
+		zephyr,display = &sdl_dc;
+	};
+
+	sdl_dc: sdl_dc {
+		compatible = "zephyr,sdl-dc";
+		height = <272>;
+		width = <480>;
+		label = "SDL_DISPLAY";
+	};
+
+	sdl_touch: sdl_touch {
+		compatible = "zephyr,input-sdl-touch";
+	};
+};

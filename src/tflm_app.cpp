@@ -10,7 +10,9 @@
 
 #include <string.h>
 
+#if !defined(CONFIG_BOARD_NATIVE_SIM)
 #include "audio.h"
+#endif
 #include "demo_info.h"
 #include "kws_mfcc.hpp"
 #include "labels.h"
@@ -149,9 +151,11 @@ bool TflmApp::start(void)
 	resultPending_ = false;
 	k_spin_unlock(&s_statusLock, key);
 
+#if !defined(CONFIG_BOARD_NATIVE_SIM)
 	if (AUDIO_Start() != kStatus_Success) {
 		return false;
 	}
+#endif
 
 	running_ = true;
 	started_ = true;
@@ -172,14 +176,18 @@ void TflmApp::stop(void)
 	/* Let the worker leave AUDIO_GetSpectralSample(), wait for it, then release the hardware. */
 	LOG_INF("Stopping keyword spotting");
 	running_ = false;
+#if !defined(CONFIG_BOARD_NATIVE_SIM)
 	AUDIO_RequestAbort();
+#endif
 	if (k_thread_join(&kws_thread, K_MSEC(3000)) != 0) {
 		/* Never freeze the UI on a stuck worker. */
 		LOG_WRN("Keyword-spotting thread did not stop in time; aborting it");
 		k_thread_abort(&kws_thread);
 	}
 
+#if !defined(CONFIG_BOARD_NATIVE_SIM)
 	AUDIO_Stop();
+#endif
 	LOG_INF("Keyword spotting stopped");
 	MODEL_ResetOutput();
 
@@ -207,6 +215,7 @@ void TflmApp::workerLoop(void)
 
 bool TflmApp::runOnce(void)
 {
+#if !defined(CONFIG_BOARD_NATIVE_SIM)
 	if (AUDIO_GetSpectralSample(s_inputFeatures, sizeof(s_inputFeatures)) !=
 	    kStatus_Success) {
 		if (running_) {
@@ -214,6 +223,10 @@ bool TflmApp::runOnce(void)
 		}
 		return false;
 	}
+#else
+	memset(s_inputFeatures, 0, sizeof(s_inputFeatures));
+	k_msleep(20);
+#endif
 
 	if (MODEL_SetInputTensorData(s_inputFeatures, MFCC_BUFFER_SIZE) != kStatus_Success) {
 		LOG_ERR("Failed preparing the model input tensor");
@@ -221,9 +234,11 @@ bool TflmApp::runOnce(void)
 	}
 
 	const uint32_t startCycles = k_cycle_get_32();
+#if defined(CONFIG_THREAD_RUNTIME_STATS)
 	k_thread_runtime_stats_t cpuBefore = {};
 
 	(void)k_thread_runtime_stats_get(&kws_thread, &cpuBefore);
+#endif
 
 	if (MODEL_RunInference() != kStatus_Success) {
 		LOG_ERR("Inference failed");
@@ -231,6 +246,7 @@ bool TflmApp::runOnce(void)
 	}
 
 	const int inferenceUs = (int)k_cyc_to_us_floor32(k_cycle_get_32() - startCycles);
+#if defined(CONFIG_THREAD_RUNTIME_STATS)
 	k_thread_runtime_stats_t cpuAfter = {};
 
 	(void)k_thread_runtime_stats_get(&kws_thread, &cpuAfter);
@@ -244,6 +260,13 @@ bool TflmApp::runOnce(void)
 
 		LOG_INF("Inference: wall=%d ms, CPU=%d ms", inferenceUs / 1000, cpuUs / 1000);
 	}
+#else
+	static uint32_t s_timingLogCount;
+
+	if ((s_timingLogCount++ % 5U) == 0U) {
+		LOG_INF("Inference: wall=%d ms", inferenceUs / 1000);
+	}
+#endif
 
 	if (MODEL_ProcessOutput(outputData_, &outputDims_, outputType_, inferenceUs) !=
 	    kStatus_Success) {
@@ -286,7 +309,11 @@ void TflmApp::onResult(const model_result_t *result)
 	}
 
 	/* Read the audio level before taking the lock: it is only a plain load. */
+#if !defined(CONFIG_BOARD_NATIVE_SIM)
 	const uint16_t peak = AUDIO_GetWindowPeakLevel();
+#else
+	const uint16_t peak = 0U;
+#endif
 	k_spinlock_key_t key = k_spin_lock(&s_statusLock);
 	Status &status = tflmApp.latest_;
 

@@ -10,7 +10,9 @@
 
 #include <lvgl.h>
 #include <zephyr/device.h>
+#if defined(CONFIG_VIDEO)
 #include <zephyr/drivers/video.h>
+#endif
 
 #include "app_settings.h"
 
@@ -54,9 +56,11 @@ public:
 	static constexpr uint32_t kPreviewScale = 145;
 
 private:
+#if defined(CONFIG_VIDEO)
 	const struct device *video_dev_ = nullptr;
 	struct video_buffer *buffers_[2] = {nullptr, nullptr};
 	struct video_buffer *pending_ = nullptr;
+#endif
 
 	lv_img_dsc_t img_dsc_{};
 	lv_obj_t *image_ = nullptr;

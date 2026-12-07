@@ -54,12 +54,14 @@ public:
 	void onFunc2Clicked();
 	void onBackClicked();
 	void onOpenDownloadClicked();
+#if defined(CONFIG_VIDEO)
 	void onCameraSettingsClicked();
 	void onCameraSettingsOpenClicked();
 	void onCameraSettingChanged(CameraAdjustment adjustment, int value);
 	void onCameraSettingReleased(CameraAdjustment adjustment);
 	void onCameraSettingsResetClicked();
 	void onCameraSettingsCloseClicked();
+#endif
 
 	/* Audio settings */
 	void onAudioSettingsClicked();
@@ -108,11 +110,13 @@ private:
 	void hideKeyboard();
 	void createKeyboard();
 	void showScreen(Screen screen);
+#if defined(CONFIG_VIDEO)
 	void showCameraSettings(bool show);
 	void updateCameraSettingLabels();
 	static const char *cameraSettingText(CameraAdjustment adjustment, int value,
 					     char *buf, size_t len);
 	void createCameraSettingsPanel(lv_obj_t *parent);
+#endif
 
 	/* Audio settings */
 	void showAudioSettings(bool show);
@@ -164,11 +168,13 @@ private:
 	lv_obj_t *func2InferenceLabel_;
 	TflmApp::Status lastKwsStatus_;
 	bool kwsStatusShown_;
+#if defined(CONFIG_VIDEO)
 	lv_obj_t *cameraImage_;
 	lv_obj_t *cameraUnavailableLabel_;
 	lv_obj_t *cameraSettingsPanel_;
 	lv_obj_t *cameraSliders_[5];
 	lv_obj_t *cameraValueLabels_[5];
+#endif
 
 	static constexpr int kCameraSettingCount = 5;
 	static constexpr int kAudioSettingCount = 3;

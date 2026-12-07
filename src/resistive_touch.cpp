@@ -25,9 +25,11 @@
 
 #include <zephyr/kernel.h>
 #include <zephyr/device.h>
+#if !defined(CONFIG_BOARD_NATIVE_SIM)
 #include <zephyr/drivers/gpio.h>
 #include <zephyr/drivers/adc.h>
 #include <zephyr/input/input.h>
+#endif
 #include <zephyr/logging/log.h>
 #include <zephyr/spinlock.h>
 #include <zephyr/sys/atomic.h>
@@ -71,6 +73,7 @@ LOG_MODULE_REGISTER(res_touch, LOG_LEVEL_INF);
 
 #define SMOOTH_FACTOR		0.5f	/* 1.0 = no smoothing */
 
+#if !defined(CONFIG_BOARD_NATIVE_SIM)
 
 /* ---- Hardware ---------------------------------------------------------- */
 
@@ -288,6 +291,7 @@ out:
 	(void)plates(PIN_HIZ, PIN_HIZ, PIN_HIZ, PIN_HIZ);
 	return result;
 }
+#endif /* !CONFIG_BOARD_NATIVE_SIM */
 
 /* ---- Calibration ------------------------------------------------------- */
 
@@ -320,6 +324,7 @@ static struct TouchCal cal = {
 };
 static struct k_spinlock cal_lock;
 
+#if !defined(CONFIG_BOARD_NATIVE_SIM)
 static void map_point(int raw_x, int raw_y, float *sx, float *sy)
 {
 	struct TouchCal c;
@@ -334,6 +339,7 @@ static void map_point(int raw_x, int raw_y, float *sx, float *sy)
 	*sx = c.tx + c.ax * u + c.bx * v;
 	*sy = c.ty + c.ay * u + c.by * v;
 }
+#endif
 
 static double dabs(double v)
 {
@@ -423,6 +429,7 @@ int ResistiveTouch::calibrate(const CalPoint *pts, size_t n, int *maxErrPx)
 
 /* ---- Raw capture (used by the calibration screen) ---------------------- */
 
+#if !defined(CONFIG_BOARD_NATIVE_SIM)
 enum cap_mode {
 	CAP_NONE,	/* normal operation, events go to LVGL */
 	CAP_LIFT,	/* capture requested while touched: wait for the release */
@@ -439,18 +446,28 @@ static enum cap_mode cap_mode;
 static int cap_n;
 static int cap_sum_x, cap_sum_y;
 static int cap_min_x, cap_max_x, cap_min_y, cap_max_y;
+#endif
 
 void ResistiveTouch::capture(CaptureCb cb, void *userData)
 {
+#if !defined(CONFIG_BOARD_NATIVE_SIM)
 	cap_cb = cb;
 	cap_user = userData;
 	atomic_set(&cap_req, 1);
+#else
+	ARG_UNUSED(cb);
+	ARG_UNUSED(userData);
+#endif
 }
 
 void ResistiveTouch::captureCancel(void)
 {
+#if !defined(CONFIG_BOARD_NATIVE_SIM)
 	atomic_set(&cap_cancel, 1);
+#endif
 }
+
+#if !defined(CONFIG_BOARD_NATIVE_SIM)
 
 /* ---- Touch state machine ----------------------------------------------- */
 
@@ -748,3 +765,4 @@ static int resistive_touch_init(void)
 } /* extern "C" */
 
 SYS_INIT(resistive_touch_init, APPLICATION, CONFIG_APPLICATION_INIT_PRIORITY);
+#endif /* !CONFIG_BOARD_NATIVE_SIM */

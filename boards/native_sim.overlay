@@ -1,6 +1,12 @@
 / {
 	chosen {
 		zephyr,display = &sdl_dc;
+		zephyr,touch = &sdl_touch;
+	};
+
+	lvgl_pointer {
+		compatible = "zephyr,lvgl-pointer-input";
+		input = <&sdl_touch>;
 	};
 
 	sdl_dc: sdl_dc {

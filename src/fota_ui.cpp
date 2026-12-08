@@ -1603,7 +1603,6 @@ void FotaUi::buildFuncScreen(Screen screen, const char *titleText, const char *b
 	lv_obj_t *screenObj = lv_obj_create(NULL);
 	lv_obj_t *title;
 	lv_obj_t *backBtn;
-	lv_obj_t *adjustBtn = nullptr;
 	lv_obj_t **target;
 
 	if (screen == Screen::Func2) {
@@ -1623,6 +1622,7 @@ void FotaUi::buildFuncScreen(Screen screen, const char *titleText, const char *b
 	createNetLabel(screenObj, screen);
 #if defined(CONFIG_VIDEO)
 	if (screen == Screen::Func1) {
+		lv_obj_t *adjustBtn = nullptr;
 		cameraImage_ = lv_image_create(screenObj);
 		lv_obj_set_size(cameraImage_, CameraPreview::kWidth, CameraPreview::kHeight);
 		lv_image_set_scale(cameraImage_, AppSettings::instance().cameraAdjustments().zoom);

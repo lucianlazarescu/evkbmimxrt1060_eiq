@@ -293,6 +293,58 @@ out:
 }
 #endif /* !CONFIG_BOARD_NATIVE_SIM */
 
+#if defined(CONFIG_BOARD_NATIVE_SIM)
+#include <zephyr/input/input.h>
+
+static struct k_spinlock sim_cap_lock;
+static ResistiveTouch::CaptureCb sim_cap_cb;
+static void *sim_cap_user;
+static bool sim_cap_armed;
+static int16_t sim_last_x;
+static int16_t sim_last_y;
+static bool sim_pressed;
+
+static void sim_input_cb(struct input_event *evt, void *user_data)
+{
+	ARG_UNUSED(user_data);
+
+	k_spinlock_key_t key = k_spin_lock(&sim_cap_lock);
+
+	if (evt->type == INPUT_EV_ABS) {
+		if (evt->code == INPUT_ABS_X) {
+			sim_last_x = (int16_t)evt->value;
+		} else if (evt->code == INPUT_ABS_Y) {
+			sim_last_y = (int16_t)evt->value;
+		}
+	} else if (evt->type == INPUT_EV_KEY && evt->code == INPUT_BTN_TOUCH) {
+		bool now_pressed = (evt->value != 0);
+
+		if (now_pressed && !sim_pressed && sim_cap_armed) {
+			ResistiveTouch::CaptureCb cb = sim_cap_cb;
+			void *user = sim_cap_user;
+			int16_t x = sim_last_x;
+			int16_t y = sim_last_y;
+
+			sim_cap_armed = false;
+			sim_cap_cb = NULL;
+			sim_cap_user = NULL;
+			sim_pressed = now_pressed;
+			k_spin_unlock(&sim_cap_lock, key);
+
+			if (cb != NULL) {
+				cb(x, y, user);
+			}
+			return;
+		}
+		sim_pressed = now_pressed;
+	}
+
+	k_spin_unlock(&sim_cap_lock, key);
+}
+
+INPUT_CALLBACK_DEFINE(DEVICE_DT_GET(DT_NODELABEL(sdl_touch)), sim_input_cb, NULL);
+#endif /* CONFIG_BOARD_NATIVE_SIM */
+
 /* ---- Calibration ------------------------------------------------------- */
 
 /*
@@ -455,8 +507,12 @@ void ResistiveTouch::capture(CaptureCb cb, void *userData)
 	cap_user = userData;
 	atomic_set(&cap_req, 1);
 #else
-	ARG_UNUSED(cb);
-	ARG_UNUSED(userData);
+	k_spinlock_key_t key = k_spin_lock(&sim_cap_lock);
+
+	sim_cap_cb = cb;
+	sim_cap_user = userData;
+	sim_cap_armed = (cb != NULL);
+	k_spin_unlock(&sim_cap_lock, key);
 #endif
 }
 
@@ -464,6 +520,13 @@ void ResistiveTouch::captureCancel(void)
 {
 #if !defined(CONFIG_BOARD_NATIVE_SIM)
 	atomic_set(&cap_cancel, 1);
+#else
+	k_spinlock_key_t key = k_spin_lock(&sim_cap_lock);
+
+	sim_cap_armed = false;
+	sim_cap_cb = NULL;
+	sim_cap_user = NULL;
+	k_spin_unlock(&sim_cap_lock, key);
 #endif
 }
 

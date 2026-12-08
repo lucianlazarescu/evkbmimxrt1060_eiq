@@ -8,7 +8,7 @@
 /* Adapted for Zephyr: SDK console output replaced with Zephyr logging. */
 
 #include "audio.h"
-
+#include "kws_mfcc.hpp"
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/util.h>

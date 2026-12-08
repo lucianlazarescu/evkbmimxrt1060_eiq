@@ -10,9 +10,7 @@
 
 #include <string.h>
 
-#if !defined(CONFIG_BOARD_NATIVE_SIM)
 #include "audio.h"
-#endif
 #include "demo_info.h"
 #include "kws_mfcc.hpp"
 #include "labels.h"
@@ -153,11 +151,9 @@ bool TflmApp::start(void)
 	resultPending_ = false;
 	k_spin_unlock(&s_statusLock, key);
 
-#if !defined(CONFIG_BOARD_NATIVE_SIM)
 	if (AUDIO_Start() != kStatus_Success) {
 		return false;
 	}
-#endif
 
 	running_ = true;
 	started_ = true;
@@ -178,18 +174,14 @@ void TflmApp::stop(void)
 	/* Let the worker leave AUDIO_GetSpectralSample(), wait for it, then release the hardware. */
 	LOG_INF("Stopping keyword spotting");
 	running_ = false;
-#if !defined(CONFIG_BOARD_NATIVE_SIM)
 	AUDIO_RequestAbort();
-#endif
 	if (k_thread_join(&kws_thread, K_MSEC(3000)) != 0) {
 		/* Never freeze the UI on a stuck worker. */
 		LOG_WRN("Keyword-spotting thread did not stop in time; aborting it");
 		k_thread_abort(&kws_thread);
 	}
 
-#if !defined(CONFIG_BOARD_NATIVE_SIM)
 	AUDIO_Stop();
-#endif
 	LOG_INF("Keyword spotting stopped");
 	MODEL_ResetOutput();
 
@@ -217,7 +209,6 @@ void TflmApp::workerLoop(void)
 
 bool TflmApp::runOnce(void)
 {
-#if !defined(CONFIG_BOARD_NATIVE_SIM)
 	if (AUDIO_GetSpectralSample(s_inputFeatures, sizeof(s_inputFeatures)) !=
 	    kStatus_Success) {
 		if (running_) {
@@ -225,10 +216,6 @@ bool TflmApp::runOnce(void)
 		}
 		return false;
 	}
-#else
-	memset(s_inputFeatures, 0, sizeof(s_inputFeatures));
-	k_msleep(20);
-#endif
 
 	if (MODEL_SetInputTensorData(s_inputFeatures, MFCC_BUFFER_SIZE) != kStatus_Success) {
 		LOG_ERR("Failed preparing the model input tensor");
@@ -311,11 +298,7 @@ void TflmApp::onResult(const model_result_t *result)
 	}
 
 	/* Read the audio level before taking the lock: it is only a plain load. */
-#if !defined(CONFIG_BOARD_NATIVE_SIM)
 	const uint16_t peak = AUDIO_GetWindowPeakLevel();
-#else
-	const uint16_t peak = 0U;
-#endif
 	k_spinlock_key_t key = k_spin_lock(&s_statusLock);
 	Status &status = tflmApp.latest_;
 

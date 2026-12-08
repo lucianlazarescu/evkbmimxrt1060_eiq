@@ -11,7 +11,8 @@ zephyr_library_include_directories(
 
 if(CONFIG_BOARD_NATIVE_SIM)
 	zephyr_library_sources(
-		native_sim_stub.c
+		audio_load.cpp
+		eiq_micro_native.cpp	
 	)
 else()
 	set(_nxp_hal_root "${ZEPHYR_BASE}/../modules/hal/nxp/mcux/mcux-sdk-ng")

@@ -10,14 +10,17 @@
 
 #include <stdint.h>
 
+#if !defined(CONFIG_BOARD_NATIVE_SIM)
 #include "fsl_common.h"
 #include "fsl_sai.h"
-
-/* Audio capture format. */
 #define DEMO_SAI                SAI1
 #define DEMO_SAI_CHANNEL        (0U)
-#define DEMO_AUDIO_SAMPLE_RATE  16000U
 #define DEMO_AUDIO_BIT_WIDTH    kSAI_WordWidth16bits
+#endif
+
+
+/* Audio capture format. */
+#define DEMO_AUDIO_SAMPLE_RATE  16000U
 #define DEMO_AUDIO_DATA_CHANNEL (1U)
 
 /*

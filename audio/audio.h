@@ -28,10 +28,10 @@ status_t AUDIO_GetSpectralSample(float *dstData, size_t size);
 uint16_t AUDIO_GetWindowPeakLevel(void);
 const char *AUDIO_GetSampleName(void);
 
+extern "C" void AUDIO_PreprocessSample(const int16_t *srcData, size_t newFrameCount, KWS_MFCC *s_kws);
+
 #if defined(__cplusplus)
 }
-
-void AUDIO_PreprocessSample(const int16_t *srcData, size_t newFrameCount, KWS_MFCC *s_kws);
 #endif /* __cplusplus */
 
 #endif /* _AUDIO_H_ */

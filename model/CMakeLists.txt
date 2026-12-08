@@ -12,3 +12,5 @@ zephyr_library_sources(
 zephyr_library_include_directories(
 	.
 )
+
+add_dependencies(model zephyr_generated_headers)

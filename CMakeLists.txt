@@ -5,6 +5,13 @@ cmake_minimum_required(VERSION 3.20.0)
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(evkbmimxrt1060_eiq)
 
+if(CONFIG_BOARD_NATIVE_SIM AND CONFIG_FLASH_SIMULATOR)
+  set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -D_FILE_OFFSET_BITS=64")
+  if(TARGET drivers__flash)
+    target_compile_definitions(drivers__flash PRIVATE _FILE_OFFSET_BITS=64)
+  endif()
+endif()
+
 set(_nxp_tflm_root
 	"/mnt/d/nxp/MIMXRT1060-EVKB_env/mcuxsdk/mcuxsdk/middleware/eiq/tensorflow-lite")
 set(_nxp_micro "${_nxp_tflm_root}/tensorflow/lite/micro")
@@ -20,10 +27,14 @@ zephyr_include_directories(
 	${_nxp_tflm_root}/third_party/ruy	
 )
 
+
 add_subdirectory(model)
 add_subdirectory(tflm)
 add_subdirectory(tflm_audio)
 add_subdirectory(audio)
+if(CONFIG_BOARD_NATIVE_SIM AND CONFIG_FLASH_SIMULATOR)
+  add_subdirectory(native_sim)
+endif()
 
 target_sources(app PRIVATE
 	src/main.cpp
@@ -104,9 +115,17 @@ target_include_directories(app PRIVATE
 	audio
 )
 
+if(CONFIG_BOARD_NATIVE_SIM AND CONFIG_FLASH_SIMULATOR)
+	target_include_directories(app PRIVATE native_sim)
+endif()
+
 target_link_libraries(app PRIVATE
 	audio
 	tflm_audio
 	tflm
 	model
 )
+
+if(CONFIG_BOARD_NATIVE_SIM AND CONFIG_FLASH_SIMULATOR)
+	target_link_libraries(app PRIVATE app_native_sim)
+endif()

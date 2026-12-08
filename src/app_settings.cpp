@@ -15,10 +15,6 @@
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/pwm.h>
 
-#if defined(CONFIG_BOARD_NATIVE_SIM) && defined(CONFIG_FLASH_SIMULATOR)
-#include "flash_sim.h"
-#endif
-
 #include "app_settings.h"
 
 LOG_MODULE_REGISTER(app_settings, LOG_LEVEL_INF);
@@ -63,9 +59,6 @@ AppSettings &AppSettings::instance(void)
 
 void AppSettings::init(void)
 {
-#if defined(CONFIG_BOARD_NATIVE_SIM) && defined(CONFIG_FLASH_SIMULATOR)
-	load_sim_flash_at_boot();
-#endif	
 	int rc = settings_subsys_init();
 
 	if (rc != 0) {

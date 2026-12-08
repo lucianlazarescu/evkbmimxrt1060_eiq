@@ -21,9 +21,9 @@
 #include <zephyr/device.h>
 #include <zephyr/drivers/dma.h>
 #include <zephyr/drivers/i2c.h>
+#include <zephyr/irq.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
-#include <zephyr/irq.h>
 #include <zephyr/sys/util.h>
 
 #include "fsl_clock.h"
@@ -61,8 +61,6 @@ struct AudioQueue {
 	uint8_t *start;
 } s_queue;
 
-/* WM8960 configured via direct Zephyr I2C register writes below. */
-
 static uint16_t s_peakLevel;
 K_SEM_DEFINE(s_audioBlockReady, 0, BUFFER_NUM);
 static volatile uint32_t s_fifoOverruns;
@@ -91,15 +89,16 @@ static void saiRxDmaCallback(const struct device *dev, void *userData,
 	if ((dev != s_edma) || (channel != kSaiRxDmaChannel)) {
 		return;
 	}
-	/* The MCUX EDMA driver reports -EIO for an intermediate completion in a
-	 * noncyclic scatter-gather queue (transferDone is false).  The completed
-	 * buffer is valid and must be queued before submitting its replacement. */
+	/*
+	 * The MCUX EDMA driver reports -EIO for an intermediate completion in a
+	 * noncyclic scatter-gather queue (transferDone is false). The completed
+	 * buffer is valid and must be queued before submitting its replacement.
+	 */
 	if ((status < 0) && !((status == -EIO) && !s_rxDmaConfig.cyclic)) {
 		s_dmaCallbackError = status;
 		++s_fifoOverruns;
 		return;
 	}
-	++s_dmaBlocksSinceReport;
 
 	uint32_t key = irq_lock();
 	const uint32_t completed = s_dmaCompletedIndex;
@@ -118,16 +117,20 @@ static void saiRxDmaCallback(const struct device *dev, void *userData,
 	s_queue.head = nextHead;
 	const uint32_t nextDma = s_dmaWriteIndex;
 	s_dmaWriteIndex = (s_dmaWriteIndex + 1U) % BUFFER_NUM;
+	++s_dmaBlocksSinceReport;
 	irq_unlock(key);
-	k_sem_give(&s_audioBlockReady);
 
 	const int ret = dma_reload(s_edma, kSaiRxDmaChannel,
-			   (uint32_t)(uintptr_t)&DEMO_SAI->RDR[DEMO_SAI_CHANNEL],
-			   (uint32_t)(uintptr_t)(s_queue.start + nextDma * BUFFER_SIZE), BUFFER_SIZE);
+				   (uint32_t)(uintptr_t)&DEMO_SAI->RDR[DEMO_SAI_CHANNEL],
+				   (uint32_t)(uintptr_t)(s_queue.start + nextDma * BUFFER_SIZE),
+				   BUFFER_SIZE);
 	if (ret != 0) {
 		s_dmaReloadError = ret;
 		++s_fifoOverruns;
+		return;
 	}
+
+	k_sem_give(&s_audioBlockReady);
 }
 
 /* Audio settings snapshot type (matches app_settings.cpp). */
@@ -217,8 +220,6 @@ static void setPinMuxAudio(void)
 	IOMUXC_SetPinConfig(IOMUXC_GPIO_AD_B1_13_SAI1_TX_DATA00, saiCfg);
 	IOMUXC_SetPinConfig(IOMUXC_GPIO_AD_B1_14_SAI1_TX_BCLK, saiCfg);
 	IOMUXC_SetPinConfig(IOMUXC_GPIO_AD_B1_15_SAI1_TX_SYNC, saiCfg);
-
-//	IOMUXC_SetPinConfig(IOMUXC_GPIO_AD_B1_12_SAI1_RX_DATA00, 0x30B0U); /* 100K pull-down (test) */
 }
 
 static void setPinMuxCamera(void)
@@ -261,7 +262,8 @@ static void setPinMuxCamera(void)
 
 static status_t initAudioClocks(void)
 {
-	/* SAI1 needs Audio PLL/MCLK. Do NOT touch LPI2C1 clock mux/div here:
+	/*
+	 * SAI1 needs Audio PLL/MCLK. Do NOT touch LPI2C1 clock mux/div here:
 	 * Zephyr owns LPI2C1 for camera/touch and changing its root rate breaks
 	 * subsequent OV7725 SCCB transactions.
 	 */
@@ -273,7 +275,8 @@ static status_t initAudioClocks(void)
 
 	CLOCK_InitAudioPll(&pllConfig);
 
-	/* Same split as Zephyr's SAI1 node and the NXP SDK: /4 then /16 = /64
+	/*
+	 * Same split as Zephyr's SAI1 node and the NXP SDK: /4 then /16 = /64
 	 * (786.48 MHz -> 12.28875 MHz). Keeps the pre-divider input below 300 MHz.
 	 */
 	CLOCK_SetMux(kCLOCK_Sai1Mux, 2U); /* Audio PLL */
@@ -289,23 +292,24 @@ static status_t initSaiRx(void)
 {
 	SAI_Init(DEMO_SAI);
 
-	/* On the RT1060 EVK the WM8960 clocks are wired to SAI1_TX_BCLK and
-	* SAI1_TX_SYNC. The SAI is the clock master and the codec is the slave;
-	* RX is synchronized to TX. TX audio data is not used by KWS.
-	*/
+	/*
+	 * On the RT1060 EVK the WM8960 clocks are wired to SAI1_TX_BCLK and
+	 * SAI1_TX_SYNC. The SAI is the clock master and the codec is the slave;
+	 * RX is synchronized to TX. TX audio data is not used by KWS.
+	 */
 	sai_transceiver_t txConfig;
 	SAI_GetClassicI2SConfig(&txConfig, DEMO_AUDIO_BIT_WIDTH, kSAI_Stereo,
 				kSAI_Channel0Mask);
 	txConfig.masterSlave = kSAI_Master;
 	txConfig.syncMode = kSAI_ModeAsync;
-	txConfig.bitClock.bclkSource =  kSAI_BclkSourceMclkOption1;   /* was left at 0 = bus clock */
+	txConfig.bitClock.bclkSource = kSAI_BclkSourceMclkOption1;
 	SAI_TxSetConfig(DEMO_SAI, &txConfig);
 
 	sai_transceiver_t rxConfig;
 	SAI_GetClassicI2SConfig(&rxConfig, DEMO_AUDIO_BIT_WIDTH, kSAI_MonoRight, kSAI_Channel0Mask);
 	rxConfig.masterSlave = kSAI_Master;
 	rxConfig.syncMode = kSAI_ModeSync;
-	rxConfig.bitClock.bclkSource =  kSAI_BclkSourceMclkOption1;   /* was left at 0 = bus clock */
+	rxConfig.bitClock.bclkSource = kSAI_BclkSourceMclkOption1;
 
 #if defined(FSL_FEATURE_SAI_HAS_FIFO) && (FSL_FEATURE_SAI_HAS_FIFO)
 	rxConfig.fifo.fifoWatermark = 0U;
@@ -349,18 +353,8 @@ static status_t codecI2cWrite(uint8_t addr, uint8_t reg, uint8_t value)
 	return kStatus_Fail;
 }
 
-static status_t codecI2cRead(uint8_t addr, uint8_t reg, uint8_t *value)
-{
-	const struct device *i2c = DEVICE_DT_GET(AUDIO_I2C_NODE);
-	if (!device_is_ready(i2c)) {
-		return kStatus_Fail;
-	}
-
-	int ret = i2c_write_read(i2c, addr, &reg, 1U, value, 1U);
-	return (ret == 0) ? kStatus_Success : kStatus_Fail;
-}
-
-/* Minimal WM8960 access over Zephyr I2C so audio capture does not depend on
+/*
+ * Minimal WM8960 access over Zephyr I2C so audio capture does not depend on
  * SDK component glue that may conflict with Zephyr drivers.
  */
 static status_t wm8960WriteReg(uint8_t reg, uint16_t value)
@@ -372,7 +366,8 @@ static status_t wm8960WriteReg(uint8_t reg, uint16_t value)
 
 static status_t initWm8960Record(void)
 {
-	/* WM8960 Slave, 16 kHz / 16-bit I2S, MCLK = 12.28875 MHz from SAI1.
+	/*
+	 * WM8960 Slave, 16 kHz / 16-bit I2S, MCLK = 12.28875 MHz from SAI1.
 	 * Values follow the NXP WM8960 driver/reference KWS path:
 	 * sysclk/mclk 12.28875 MHz, sample 16 kHz, 16-bit => BCLKDIV 48, ADCDIV 768.
 	 */
@@ -414,7 +409,6 @@ static status_t initWm8960Record(void)
 		}
 	}
 
-	/* Apply saved audio gain settings */
 	applySavedAudioSettings();
 
 	LOG_INF("WM8960 configured: slave, 16kHz 16-bit I2S, record path enabled");
@@ -422,8 +416,6 @@ static status_t initWm8960Record(void)
 }
 
 } /* namespace */
-
-
 
 extern "C" {
 
@@ -501,6 +493,7 @@ status_t EIQ_MicroStartCapture(void)
 	s_lastOverrunLogTime = k_uptime_get_32();
 	s_dmaBlocksSinceReport = 0U;
 	k_sem_reset(&s_audioBlockReady);
+
 	memset(&s_rxDmaBlock, 0, sizeof(s_rxDmaBlock));
 	s_rxDmaBlock.block_size = BUFFER_SIZE;
 	s_rxDmaBlock.source_address = (uint32_t)(uintptr_t)&DEMO_SAI->RDR[DEMO_SAI_CHANNEL];
@@ -508,13 +501,16 @@ status_t EIQ_MicroStartCapture(void)
 	s_rxDmaBlock.source_addr_adj = DMA_ADDR_ADJ_NO_CHANGE;
 	s_rxDmaBlock.dest_addr_adj = DMA_ADDR_ADJ_INCREMENT;
 	s_rxDmaBlock.source_gather_en = 1U;
+
 	memset(&s_rxDmaConfig, 0, sizeof(s_rxDmaConfig));
 	s_rxDmaConfig.dma_slot = kSaiRxDmaSlot;
 	s_rxDmaConfig.channel_direction = PERIPHERAL_TO_MEMORY;
 	s_rxDmaConfig.complete_callback_en = 1U;
-	/* Queue ordinary EDMA transfers.  The cyclic loop mode continuously
+	/*
+	 * Queue ordinary EDMA transfers. The cyclic loop mode continuously
 	 * recirculates TCDs on this EDMA revision and does not preserve the SAI
-	 * request pacing required for a 16 kHz microphone stream. */
+	 * request pacing required for a 16 kHz microphone stream.
+	 */
 	s_rxDmaConfig.cyclic = 0U;
 	s_rxDmaConfig.source_data_size = sizeof(uint16_t);
 	s_rxDmaConfig.dest_data_size = sizeof(uint16_t);
@@ -523,13 +519,16 @@ status_t EIQ_MicroStartCapture(void)
 	s_rxDmaConfig.block_count = 1U;
 	s_rxDmaConfig.head_block = &s_rxDmaBlock;
 	s_rxDmaConfig.dma_callback = saiRxDmaCallback;
+
 	int dmaRet = dma_config(s_edma, kSaiRxDmaChannel, &s_rxDmaConfig);
 	if (dmaRet != 0) {
 		LOG_ERR("Could not configure SAI RX EDMA channel (%d)", dmaRet);
 		setPinMuxCamera();
 		return kStatus_Fail;
 	}
-	/* Preload three receive blocks, as Zephyr's SAI driver does, so eDMA
+
+	/*
+	 * Preload three receive blocks, as Zephyr's SAI driver does, so eDMA
 	 * always has spare TCDs while the completion callback queues the next one.
 	 */
 	for (uint32_t i = 1U; i < kRxDmaPreparedBlocks; ++i) {
@@ -545,6 +544,7 @@ status_t EIQ_MicroStartCapture(void)
 		}
 	}
 	s_dmaWriteIndex = kRxDmaPreparedBlocks;
+
 	dmaRet = dma_start(s_edma, kSaiRxDmaChannel);
 	if (dmaRet != 0) {
 		LOG_ERR("Could not start SAI RX EDMA channel (%d)", dmaRet);
@@ -552,7 +552,9 @@ status_t EIQ_MicroStartCapture(void)
 		return kStatus_Fail;
 	}
 	s_started = true;
-	/* Match the Zephyr SAI RX start sequence: clear FIFO state, enable the
+
+	/*
+	 * Match the Zephyr SAI RX start sequence: clear FIFO state, enable the
 	 * selected FIFO and then enable SAI's DMA request and receiver.
 	 */
 	DEMO_SAI->RCSR |= I2S_RCSR_FR_MASK;
@@ -636,30 +638,34 @@ status_t EIQ_MicroRead(int16_t *dstData, size_t sampleCount)
 	if (s_readyCallback != nullptr) {
 		s_readyCallback((uint32_t)dstData);
 	}
+
 	/* Always-on health report every 5 s. A healthy stream is 25 blocks/s with no drops. */
 	const uint32_t now = k_uptime_get_32();
 	if ((now - s_lastOverrunLogTime) >= 5000U) {
 		const uint32_t elapsedMs = now - s_lastOverrunLogTime;
 		const uint32_t key = irq_lock();
 		const uint32_t blocks = s_dmaBlocksSinceReport;
+		const uint32_t overruns = s_fifoOverruns;
+		const uint32_t drops = s_ringDrops;
 		s_dmaBlocksSinceReport = 0U;
 		irq_unlock(key);
+
 		const uint32_t blocksPerSecond = (blocks * 1000U) / elapsedMs;
 		const uint32_t expected = (kAudioSampleRate * sizeof(int16_t)) / BUFFER_SIZE;
-		const bool unhealthy = (s_fifoOverruns != s_reportedFifoOverruns) ||
-				       (s_ringDrops != s_reportedRingDrops);
+		const bool unhealthy = (overruns != s_reportedFifoOverruns) ||
+				       (drops != s_reportedRingDrops);
 
 		if (unhealthy) {
 			LOG_WRN("Microphone capture: %u DMA blocks/s (expect %u), "
 				"DMA/SAI errors=%u, ring drops=%u",
 				(unsigned int)blocksPerSecond, (unsigned int)expected,
-				(unsigned int)s_fifoOverruns, (unsigned int)s_ringDrops);
+				(unsigned int)overruns, (unsigned int)drops);
 		} else {
 			LOG_INF("Microphone capture: %u DMA blocks/s (expect %u), no errors",
 				(unsigned int)blocksPerSecond, (unsigned int)expected);
 		}
-		s_reportedFifoOverruns = s_fifoOverruns;
-		s_reportedRingDrops = s_ringDrops;
+		s_reportedFifoOverruns = overruns;
+		s_reportedRingDrops = drops;
 		s_lastOverrunLogTime = now;
 	}
 	return kStatus_Success;
@@ -671,38 +677,37 @@ uint16_t EIQ_MicroGetPeakLevel(void)
 }
 
 /* WM8960 runtime gain control (called from UI thread) */
-extern "C" void wm8960SetMicGain(uint8_t gain)
+void wm8960SetMicGain(uint8_t gain)
 {
-	if (gain > 63) gain = 63;
-	/* Left input volume (R0): LINVOL = 0x100 | (gain & 0x3F) */
-	/* Right input volume (R1): RINVOL = 0x100 | (gain & 0x3F) */
-	/* Gain range: 0x00 (-12dB) to 0x3F (+35.25dB) in 0.75dB steps */
-	uint16_t val = 0x100 | (gain & 0x3F);
-	wm8960WriteReg(0x00, val);
-	wm8960WriteReg(0x01, val);
+	if (gain > 63U) {
+		gain = 63U;
+	}
+	/* Left input volume (R0) / Right input volume (R1): 0x100 | (gain & 0x3F) */
+	const uint16_t val = (uint16_t)(0x100U | (gain & 0x3FU));
+	wm8960WriteReg(0x00U, val);
+	wm8960WriteReg(0x01U, val);
 }
 
-extern "C" void wm8960SetHeadphoneGain(uint8_t gain)
+void wm8960SetHeadphoneGain(uint8_t gain)
 {
-	if (gain > 127) gain = 127;
-	/* Left headphone volume (R2): LOUT1VOL = 0x100 | (gain & 0x7F) */
-	/* Right headphone volume (R3): ROUT1VOL = 0x100 | (gain & 0x7F) */
-	/* Gain range: 0x00 (-57dB) to 0x7F (0dB) in 1dB steps, 0x80-0xFF = 0dB */
-	uint16_t val = 0x100 | (gain & 0x7F);
-	wm8960WriteReg(0x02, val);
-	wm8960WriteReg(0x03, val);
+	if (gain > 127U) {
+		gain = 127U;
+	}
+	/* Left/right headphone volume (R2/R3): 0x100 | (gain & 0x7F) */
+	const uint16_t val = (uint16_t)(0x100U | (gain & 0x7FU));
+	wm8960WriteReg(0x02U, val);
+	wm8960WriteReg(0x03U, val);
 }
 
-extern "C" void wm8960SetSpeakerGain(uint8_t gain)
+void wm8960SetSpeakerGain(uint8_t gain)
 {
-	if (gain > 127) gain = 127;
-	/* Left speaker volume (R22): LOUT2VOL = 0x100 | (gain & 0x7F) */
-	/* Right speaker volume (R23): ROUT2VOL = 0x100 | (gain & 0x7F) */
-	uint16_t val = 0x100 | (gain & 0x7F);
-	wm8960WriteReg(0x22, val);
-	wm8960WriteReg(0x23, val);
+	if (gain > 127U) {
+		gain = 127U;
+	}
+	/* Left/right speaker volume (R22/R23): 0x100 | (gain & 0x7F) */
+	const uint16_t val = (uint16_t)(0x100U | (gain & 0x7FU));
+	wm8960WriteReg(0x22U, val);
+	wm8960WriteReg(0x23U, val);
 }
-
-
 
 } /* extern "C" */

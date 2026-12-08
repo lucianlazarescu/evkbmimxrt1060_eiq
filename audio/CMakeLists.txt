@@ -9,32 +9,29 @@ zephyr_library_include_directories(
 	${CMAKE_CURRENT_SOURCE_DIR}/../tflm_audio
 )
 
-if(NOT CONFIG_BOARD_NATIVE_SIM)
-	set(NXP_SDK_ROOT
-		"D:/nxp/MIMXRT1060-EVKB_env/mcuxsdk/mcuxsdk"
-		CACHE PATH "NXP MCUXpresso SDK root")
-	set(NXP_ZEPHYR_HAL_ROOT
-		"D:/nxp/zephyrproject/modules/hal/nxp/mcux/mcux-sdk-ng"
-		CACHE PATH "Zephyr NXP HAL root")
+if(CONFIG_BOARD_NATIVE_SIM)
+	zephyr_library_sources(
+		native_sim_stub.c
+	)
+else()
+	set(_nxp_hal_root "${ZEPHYR_BASE}/../modules/hal/nxp/mcux/mcux-sdk-ng")
+	if(DEFINED ENV{NXP_ZEPHYR_HAL_ROOT} AND NOT "$ENV{NXP_ZEPHYR_HAL_ROOT}" STREQUAL "")
+		set(_nxp_hal_root "$ENV{NXP_ZEPHYR_HAL_ROOT}")
+	endif()
 
 	zephyr_library_sources(
 		audio_load.cpp
 		eiq_micro.cpp
-
-		${NXP_ZEPHYR_HAL_ROOT}/drivers/sai/fsl_sai.c
+		${_nxp_hal_root}/drivers/sai/fsl_sai.c
 	)
 
 	zephyr_library_include_directories(
-		${NXP_ZEPHYR_HAL_ROOT}/drivers/common
-		${NXP_ZEPHYR_HAL_ROOT}/drivers/sai
-		${NXP_ZEPHYR_HAL_ROOT}/drivers/lpi2c
-		${NXP_ZEPHYR_HAL_ROOT}/devices/RT/RT1060/MIMXRT1062
-		${NXP_ZEPHYR_HAL_ROOT}/devices/RT/RT1060/MIMXRT1062/drivers
+		${_nxp_hal_root}/drivers/common
+		${_nxp_hal_root}/drivers/sai
+		${_nxp_hal_root}/drivers/lpi2c
+		${_nxp_hal_root}/devices/RT/RT1060/MIMXRT1062
+		${_nxp_hal_root}/devices/RT/RT1060/MIMXRT1062/drivers
 		${ZEPHYR_BASE}/../modules/lib/cmsis-dsp/Include
-	)
-else()
-	zephyr_library_sources(
-		native_sim_stub.c
 	)
 endif()
 

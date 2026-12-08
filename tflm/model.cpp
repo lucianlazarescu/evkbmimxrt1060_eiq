@@ -27,7 +27,17 @@ limitations under the License.
 #include "model_data.h"
 
 #include <cmath>
+#include <cstdio>
 #include <cstring>
+
+#if defined(CONFIG_BOARD_NATIVE_SIM)
+extern "C" void DebugLog(const char *s)
+{
+	if (s != nullptr) {
+		std::fputs(s, stderr);
+	}
+}
+#endif
 
 LOG_MODULE_REGISTER(tflm_model, LOG_LEVEL_INF);
 

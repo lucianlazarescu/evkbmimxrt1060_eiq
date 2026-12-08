@@ -60,9 +60,26 @@ static void applyDimOverlay(int percent)
 
 LOG_MODULE_REGISTER(fota_ui, LOG_LEVEL_INF);
 
+#if defined(CONFIG_BOARD_NATIVE_SIM)
+extern "C" void wm8960SetMicGain(uint8_t gain)
+{
+	ARG_UNUSED(gain);
+}
+
+extern "C" void wm8960SetHeadphoneGain(uint8_t gain)
+{
+	ARG_UNUSED(gain);
+}
+
+extern "C" void wm8960SetSpeakerGain(uint8_t gain)
+{
+	ARG_UNUSED(gain);
+}
+#else
 extern "C" void wm8960SetMicGain(uint8_t gain);
 extern "C" void wm8960SetHeadphoneGain(uint8_t gain);
 extern "C" void wm8960SetSpeakerGain(uint8_t gain);
+#endif
 
 namespace {
 
@@ -193,6 +210,7 @@ static void open_download_clicked(lv_event_t *e)
 	FotaUi::instance().onOpenDownloadClicked();
 }
 
+#if defined(CONFIG_VIDEO)
 static void camera_settings_clicked(lv_event_t *e)
 {
 	ARG_UNUSED(e);
@@ -236,6 +254,7 @@ static void camera_settings_close_clicked(lv_event_t *e)
 
 	FotaUi::instance().onCameraSettingsCloseClicked();
 }
+#endif
 
 static void audio_settings_clicked(lv_event_t *e)
 {
@@ -343,13 +362,18 @@ void FotaUi::updateVersionLabel(void)
 {
 	struct mcuboot_img_header secondary;
 	char slot1[28] = "none";
+#ifdef CONFIG_MCUBOOT_IMGTOOL_SIGN_VERSION
+	const char *img_ver = CONFIG_MCUBOOT_IMGTOOL_SIGN_VERSION;
+#else
+	const char *img_ver = "sim-dev";
+#endif
 
 	if (fota_http_get_image_header(0, &secondary) == 0) {
 		formatVersion(&secondary.h.v1.sem_ver, slot1, sizeof(slot1));
 	}
 
 	lv_label_set_text_fmt(versionLabel_, "Run %s | Slot1 %s",
-			      CONFIG_MCUBOOT_IMGTOOL_SIGN_VERSION, slot1);
+			      img_ver, slot1);
 }
 
 void FotaUi::updateCalibrationLabel(void)
@@ -530,6 +554,7 @@ void FotaUi::showScreen(Screen screen)
 	 */
 	if (screen == Screen::Func1 && currentScreen_ != Screen::Func1) {
 		TflmApp::instance().stop();
+#if defined(CONFIG_VIDEO)		
 		showCameraSettings(false);
 
 		bool cameraReady = CameraPreview::instance().init();
@@ -542,10 +567,12 @@ void FotaUi::showScreen(Screen screen)
 		if (!cameraReady) {
 			LOG_WRN("Could not start the OV7725 camera");
 		}
+#endif		
 	} else if (screen == Screen::Func2 && currentScreen_ != Screen::Func2) {
+#if defined(CONFIG_VIDEO)		
 		showCameraSettings(false);
 		CameraPreview::instance().stop();
-
+#endif
 		memset(&lastKwsStatus_, 0, sizeof(lastKwsStatus_));
 		lastKwsStatus_.bestIndex = -1;
 		lastKwsStatus_.detectedIndex = -1;
@@ -563,8 +590,10 @@ void FotaUi::showScreen(Screen screen)
 			LOG_WRN("Could not start keyword spotting");
 		}
 	} else if (currentScreen_ == Screen::Func1 && screen != Screen::Func1) {
+#if defined(CONFIG_VIDEO)		
 		showCameraSettings(false);
 		CameraPreview::instance().stop();
+#endif		
 	} else if (currentScreen_ == Screen::Func2 && screen != Screen::Func2) {
 		TflmApp::instance().stop();
 	}
@@ -590,6 +619,7 @@ void FotaUi::showScreen(Screen screen)
 	currentScreen_ = screen;
 	lv_screen_load(target);
 }
+#if defined(CONFIG_VIDEO)
 
 const char *FotaUi::cameraSettingText(CameraAdjustment adjustment, int value, char *buf,
 				      size_t len)
@@ -752,6 +782,79 @@ void FotaUi::onCameraSettingsCloseClicked(void)
 	showCameraSettings(false);
 }
 
+void FotaUi::createCameraSettingsPanel(lv_obj_t *parent)
+{
+	static const char *const names[] = {
+		"Brightness", "Contrast", "Saturation", "Sharpness", "Zoom",
+	};
+	static const CameraAdjustment adjustments[] = {
+		CameraAdjustment::Brightness,
+		CameraAdjustment::Contrast,
+		CameraAdjustment::Saturation,
+		CameraAdjustment::Sharpness,
+		CameraAdjustment::Zoom,
+	};
+	CameraAdjustments stored = AppSettings::instance().cameraAdjustments();
+	int values[kCameraSettingCount] = {
+		stored.brightness,
+		stored.contrast,
+		stored.saturation,
+		stored.sharpness,
+		stored.zoom,
+	};
+
+	cameraSettingsPanel_ = lv_obj_create(parent);
+	lv_obj_set_pos(cameraSettingsPanel_, 8, 36);
+	lv_obj_set_size(cameraSettingsPanel_, 464, 224);
+	lv_obj_set_style_pad_all(cameraSettingsPanel_, 8, 0);
+	lv_obj_set_style_bg_color(cameraSettingsPanel_, lv_color_hex(0x101820), 0);
+	lv_obj_set_style_bg_opa(cameraSettingsPanel_, LV_OPA_90, 0);
+	lv_obj_set_style_border_width(cameraSettingsPanel_, 1, 0);
+	lv_obj_set_style_text_color(cameraSettingsPanel_, lv_color_white(), 0);
+
+	lv_obj_t *title = lv_label_create(cameraSettingsPanel_);
+	lv_label_set_text(title, "Camera settings");
+
+	for (int i = 0; i < kCameraSettingCount; ++i) {
+		char text[16];
+		lv_obj_t *label = lv_label_create(cameraSettingsPanel_);
+		lv_obj_t *slider = lv_slider_create(cameraSettingsPanel_);
+		lv_obj_t *valueLabel = lv_label_create(cameraSettingsPanel_);
+
+		lv_obj_set_pos(label, 0, 30 + i * 29);
+		lv_label_set_text(label, names[i]);
+
+		lv_obj_set_pos(slider, 96, 28 + i * 29);
+		lv_obj_set_size(slider, 250, 14);
+		lv_obj_set_ext_click_area(slider, 10);
+		lv_slider_set_range(slider, AppSettings::cameraMin(adjustments[i]),
+				    AppSettings::cameraMax(adjustments[i]));
+		lv_slider_set_value(slider, values[i], LV_ANIM_OFF);
+		lv_obj_add_event_cb(slider, camera_setting_value_changed, LV_EVENT_VALUE_CHANGED,
+				    (void *)(uintptr_t)static_cast<uint8_t>(adjustments[i]));
+		lv_obj_add_event_cb(slider, camera_setting_released, LV_EVENT_RELEASED,
+				    (void *)(uintptr_t)static_cast<uint8_t>(adjustments[i]));
+
+		lv_obj_set_pos(valueLabel, 356, 30 + i * 29);
+		lv_obj_set_width(valueLabel, 76);
+		cameraSettingText(adjustments[i], values[i], text, sizeof(text));
+		lv_label_set_text(valueLabel, text);
+
+		cameraSliders_[i] = slider;
+		cameraValueLabels_[i] = valueLabel;
+	}
+
+	lv_obj_t *resetBtn = createButton(cameraSettingsPanel_, "Reset", 0, 168, 96, 36,
+					  camera_settings_reset_clicked, NULL);
+	lv_obj_t *closeBtn = createButton(cameraSettingsPanel_, "Close", 348, 168, 96, 36,
+					  camera_settings_close_clicked, NULL);
+	lv_obj_set_ext_click_area(resetBtn, 14);
+	lv_obj_set_ext_click_area(closeBtn, 14);
+
+	lv_obj_set_hidden(cameraSettingsPanel_, true);
+}
+
+#endif
 /* Audio settings implementation */
 
 void FotaUi::showAudioSettings(bool show)
@@ -1104,78 +1207,6 @@ lv_obj_t *FotaUi::createButton(lv_obj_t *parent, const char *text, int x, int y,
 	return btn;
 }
 
-void FotaUi::createCameraSettingsPanel(lv_obj_t *parent)
-{
-	static const char *const names[] = {
-		"Brightness", "Contrast", "Saturation", "Sharpness", "Zoom",
-	};
-	static const CameraAdjustment adjustments[] = {
-		CameraAdjustment::Brightness,
-		CameraAdjustment::Contrast,
-		CameraAdjustment::Saturation,
-		CameraAdjustment::Sharpness,
-		CameraAdjustment::Zoom,
-	};
-	CameraAdjustments stored = AppSettings::instance().cameraAdjustments();
-	int values[kCameraSettingCount] = {
-		stored.brightness,
-		stored.contrast,
-		stored.saturation,
-		stored.sharpness,
-		stored.zoom,
-	};
-
-	cameraSettingsPanel_ = lv_obj_create(parent);
-	lv_obj_set_pos(cameraSettingsPanel_, 8, 36);
-	lv_obj_set_size(cameraSettingsPanel_, 464, 224);
-	lv_obj_set_style_pad_all(cameraSettingsPanel_, 8, 0);
-	lv_obj_set_style_bg_color(cameraSettingsPanel_, lv_color_hex(0x101820), 0);
-	lv_obj_set_style_bg_opa(cameraSettingsPanel_, LV_OPA_90, 0);
-	lv_obj_set_style_border_width(cameraSettingsPanel_, 1, 0);
-	lv_obj_set_style_text_color(cameraSettingsPanel_, lv_color_white(), 0);
-
-	lv_obj_t *title = lv_label_create(cameraSettingsPanel_);
-	lv_label_set_text(title, "Camera settings");
-
-	for (int i = 0; i < kCameraSettingCount; ++i) {
-		char text[16];
-		lv_obj_t *label = lv_label_create(cameraSettingsPanel_);
-		lv_obj_t *slider = lv_slider_create(cameraSettingsPanel_);
-		lv_obj_t *valueLabel = lv_label_create(cameraSettingsPanel_);
-
-		lv_obj_set_pos(label, 0, 30 + i * 29);
-		lv_label_set_text(label, names[i]);
-
-		lv_obj_set_pos(slider, 96, 28 + i * 29);
-		lv_obj_set_size(slider, 250, 14);
-		lv_obj_set_ext_click_area(slider, 10);
-		lv_slider_set_range(slider, AppSettings::cameraMin(adjustments[i]),
-				    AppSettings::cameraMax(adjustments[i]));
-		lv_slider_set_value(slider, values[i], LV_ANIM_OFF);
-		lv_obj_add_event_cb(slider, camera_setting_value_changed, LV_EVENT_VALUE_CHANGED,
-				    (void *)(uintptr_t)static_cast<uint8_t>(adjustments[i]));
-		lv_obj_add_event_cb(slider, camera_setting_released, LV_EVENT_RELEASED,
-				    (void *)(uintptr_t)static_cast<uint8_t>(adjustments[i]));
-
-		lv_obj_set_pos(valueLabel, 356, 30 + i * 29);
-		lv_obj_set_width(valueLabel, 76);
-		cameraSettingText(adjustments[i], values[i], text, sizeof(text));
-		lv_label_set_text(valueLabel, text);
-
-		cameraSliders_[i] = slider;
-		cameraValueLabels_[i] = valueLabel;
-	}
-
-	lv_obj_t *resetBtn = createButton(cameraSettingsPanel_, "Reset", 0, 168, 96, 36,
-					  camera_settings_reset_clicked, NULL);
-	lv_obj_t *closeBtn = createButton(cameraSettingsPanel_, "Close", 348, 168, 96, 36,
-					  camera_settings_close_clicked, NULL);
-	lv_obj_set_ext_click_area(resetBtn, 14);
-	lv_obj_set_ext_click_area(closeBtn, 14);
-
-	lv_obj_set_hidden(cameraSettingsPanel_, true);
-}
-
 void FotaUi::createAudioSettingsPanel(lv_obj_t *parent)
 {
 	static const char *const names[] = {
@@ -1406,8 +1437,10 @@ void FotaUi::buildConfigMenu(void)
 
 	createButton(configMenu_, "CALIBRATION", 8, 64, 220, 44, calibrate_clicked, NULL);
 	createButton(configMenu_, "DOWNLOAD", 244, 64, 220, 44, open_download_clicked, NULL);
+#if defined(CONFIG_VIDEO)	
 	createButton(configMenu_, "CAMERA SETTINGS", 8, 116, 220, 44,
 		     camera_settings_open_clicked, NULL);
+#endif			 
 	createButton(configMenu_, "AUDIO SETTINGS", 244, 116, 220, 44,
 		     audio_settings_open_clicked, NULL);
 	createButton(configMenu_, "LCD", 8, 168, 220, 44, lcd_settings_open_clicked, NULL);
@@ -1588,7 +1621,7 @@ void FotaUi::buildFuncScreen(Screen screen, const char *titleText, const char *b
 	lv_label_set_text(title, titleText);
 
 	createNetLabel(screenObj, screen);
-
+#if defined(CONFIG_VIDEO)
 	if (screen == Screen::Func1) {
 		cameraImage_ = lv_image_create(screenObj);
 		lv_obj_set_size(cameraImage_, CameraPreview::kWidth, CameraPreview::kHeight);
@@ -1613,7 +1646,9 @@ void FotaUi::buildFuncScreen(Screen screen, const char *titleText, const char *b
 		lv_label_set_text(cameraUnavailableLabel_, "Camera unavailable");
 		lv_obj_align(cameraUnavailableLabel_, LV_ALIGN_CENTER, 0, 0);
 		lv_obj_set_hidden(cameraUnavailableLabel_, true);
-	} else {
+	} else
+#endif		
+	{
 		lv_obj_t *body = lv_label_create(screenObj);
 
 		lv_obj_set_width(body, 360);
@@ -1658,9 +1693,14 @@ void FotaUi::init(void)
 {
 	state_ = State::NetDown;
 	currentScreen_ = Screen::MainMenu;
+#if defined(CONFIG_VIDEO)	
 	cameraImage_ = nullptr;
 	cameraUnavailableLabel_ = nullptr;
 	cameraSettingsPanel_ = nullptr;
+	memset(cameraSliders_, 0, sizeof(cameraSliders_));
+	memset(cameraValueLabels_, 0, sizeof(cameraValueLabels_));
+#endif
+	
 	func2StatusLabel_ = nullptr;
 	func2KeywordLabel_ = nullptr;
 	func2ConfidenceLabel_ = nullptr;
@@ -1671,8 +1711,6 @@ void FotaUi::init(void)
 	lastKwsStatus_.bestIndex = -1;
 	lastKwsStatus_.detectedIndex = -1;
 	kwsStatusShown_ = false;
-	memset(cameraSliders_, 0, sizeof(cameraSliders_));
-	memset(cameraValueLabels_, 0, sizeof(cameraValueLabels_));
 	lastPct_ = -1;
 	lastWritten_ = SIZE_MAX;
 	netUpShown_ = false;
@@ -1686,7 +1724,6 @@ void FotaUi::init(void)
 	applyDimOverlay(AppSettings::instance().lcdBacklight());
 
 	CameraPreview::setSleep(true);
-
 	net_mgmt_init_event_callback(&l4Cb_, l4_event_handler,
 				     NET_EVENT_L4_CONNECTED | NET_EVENT_L4_DISCONNECTED);
 	net_mgmt_add_event_callback(&l4Cb_);

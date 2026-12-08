@@ -8,10 +8,6 @@
 #ifndef _EIQ_MICRO_H_
 #define _EIQ_MICRO_H_
 
-#if defined(__cplusplus)
-extern "C" {
-#endif /* __cplusplus */
-
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -20,8 +16,11 @@ extern "C" {
 #include "eiq_micro_conf.h"
 #include "model.h"
 
-typedef struct
-{
+#if defined(__cplusplus)
+extern "C" {
+#endif /* __cplusplus */
+
+typedef struct {
 	EIQ_IUi_t base;
 	void (*setReadyCallback)(EIQ_IBufferAddrUpdater_t updater);
 	uint8_t *(*getReadyBuff)(void);

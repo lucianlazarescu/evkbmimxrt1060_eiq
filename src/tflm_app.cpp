@@ -79,7 +79,9 @@ void TflmApp::init(void)
 		return;
 	}
 
+#if !defined(CONFIG_BOARD_NATIVE_SIM)
 	DEMO_PrintInfo();
+#endif
 
 	if (MODEL_Init() != kStatus_Success) {
 		LOG_ERR("Failed initializing the keyword-spotting model");

@@ -34,8 +34,14 @@ int main(void)
 {
 	const struct device *display_dev;
 	int ret;
+	
+#ifdef CONFIG_MCUBOOT_IMGTOOL_SIGN_VERSION
+	static const char fw_version[] = CONFIG_MCUBOOT_IMGTOOL_SIGN_VERSION;
+#else
+	static const char fw_version[] = "sim-dev";
+#endif
 
-	LOG_INF("FOTA HTTP sample, image version %s", CONFIG_MCUBOOT_IMGTOOL_SIGN_VERSION);
+	LOG_INF("FOTA HTTP sample, image version %s", fw_version);
 
 	AppSettings::instance().init();
 

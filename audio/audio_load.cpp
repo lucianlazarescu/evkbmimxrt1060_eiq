@@ -41,10 +41,10 @@ static_assert(kAudioBlocksPerInference < kAudioWindowBlocks,
 EIQ_Micro_t *s_microphone = nullptr;
 bool s_captureStarted = false;
 int16_t s_audioWindow[kAudioWindowSamples];
-uint16_t s_audioWindowPeakLevel;
-uint32_t s_lastPeakLogTime;
+uint16_t s_audioWindowPeakLevel = 0U;
+uint32_t s_lastPeakLogTime = 0U;
 KWS_MFCC *s_kws = nullptr;
-volatile bool s_abortRequested;
+volatile bool s_abortRequested = false;
 
 status_t readBlock(int16_t *dst)
 {
@@ -100,8 +100,7 @@ void updatePeakLevel(void)
 	s_audioWindowPeakLevel = 0U;
 	for (size_t sample = 0; sample < kAudioWindowSamples; ++sample) {
 		const int32_t value = s_audioWindow[sample];
-		const uint32_t magnitude =
-			(uint32_t)((value < 0) ? -value : value);
+		const uint32_t magnitude = (uint32_t)((value < 0) ? -value : value);
 		if (magnitude > s_audioWindowPeakLevel) {
 			s_audioWindowPeakLevel = (uint16_t)magnitude;
 		}
@@ -143,6 +142,8 @@ status_t AUDIO_Start(void)
 	LOG_DBG("AUDIO_Start: MFCC ready, filling %u-block window", (unsigned int)kAudioWindowBlocks);
 	status = fillInitialWindow();
 	if (status != kStatus_Success) {
+		delete s_kws;
+		s_kws = nullptr;
 		EIQ_MicroStopCapture();
 		return status;
 	}

@@ -31,6 +31,8 @@ extern "C" {
   #include <math.h>
 
   typedef double fft_type;
+  
+  void rdft(int n, int isgn, double *a, int *ip, double *w);
 #endif
 }
 

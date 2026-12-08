@@ -168,15 +168,16 @@ private:
 	lv_obj_t *func2InferenceLabel_;
 	TflmApp::Status lastKwsStatus_;
 	bool kwsStatusShown_;
+
+	static constexpr int kCameraSettingCount = 5;
 #if defined(CONFIG_VIDEO)
 	lv_obj_t *cameraImage_;
 	lv_obj_t *cameraUnavailableLabel_;
 	lv_obj_t *cameraSettingsPanel_;
-	lv_obj_t *cameraSliders_[5];
-	lv_obj_t *cameraValueLabels_[5];
+	lv_obj_t *cameraSliders_[kCameraSettingCount];
+	lv_obj_t *cameraValueLabels_[kCameraSettingCount];
 #endif
 
-	static constexpr int kCameraSettingCount = 5;
 	static constexpr int kAudioSettingCount = 3;
 	lv_obj_t *audioSettingsPanel_;
 	lv_obj_t *audioSliders_[kAudioSettingCount];

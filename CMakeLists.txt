@@ -45,10 +45,19 @@ target_sources(app PRIVATE
 	src/fota_ui.cpp
 	src/tflm_app.cpp
 	src/app_settings.cpp
-	src/camera_preview.cpp
 	src/touch_cal_screen.cpp
 	src/resistive_touch.cpp
 )
+
+if(CONFIG_BOARD_NATIVE_SIM)
+	target_sources(app PRIVATE
+		src/camera_preview_v4l2.cpp
+	)
+else()
+	target_sources(app PRIVATE
+		src/camera_preview.cpp
+	)
+endif()
 
 if(CONFIG_BOARD_NATIVE_SIM AND DEFINED _nxp_tflm_root)
 	target_sources(app PRIVATE
